@@ -53,6 +53,7 @@
   let bubbleOwner = ''
   let badgeUntil = 0
   let dragging = false
+  let activePointerId = null
   let moved = false
   let downPoint = { x: 0, y: 0 }
   let interactive = false
@@ -580,6 +581,12 @@
       play('sleep', now)
       bubble.hidden = true
     } else if (next === 'peek') {
+      // Entering a tuck always ends any stale drag gesture on the renderer side.
+      if (dragging) {
+        dragging = false
+        releasePointerCaptureSafe()
+        document.body.style.cursor = interactive ? 'grab' : 'default'
+      }
       const right = Boolean(options && options.facing === 'right')
       const suffix = right ? '-right' : ''
       const asked = options && options.variant
@@ -988,8 +995,33 @@
     document.body.style.cursor = inside ? 'grab' : 'default'
   }
 
+  function releasePointerCaptureSafe() {
+    if (activePointerId === null) return
+    const pid = activePointerId
+    activePointerId = null
+    try {
+      if (typeof canvas.hasPointerCapture === 'function' && canvas.hasPointerCapture(pid)) {
+        canvas.releasePointerCapture(pid)
+      }
+    } catch { /* ignore if pointer already released */ }
+  }
+
+  function exitDragVisual() {
+    if (!isTucked() && state === 'drag') {
+      if (agentLive && (agentLive.phase === 'working' || agentLive.phase === 'attention')) applyAgentState(agentLive)
+      else setState(activeMode)
+    }
+  }
+
   window.addEventListener('pointermove', event => {
     if (dragging) {
+      // Safety net: if pointerup was dropped (e.g. cursor outran window bounds or crossed
+      // another always-on-top surface), left-button bit === 0 ends the drag immediately.
+      if (typeof event.buttons === 'number' && (event.buttons & 1) === 0) {
+        releasePointer(false, event)
+        updateInteractivity({ x: event.clientX, y: event.clientY })
+        return
+      }
       moved = moved || Math.abs(event.screenX - downPoint.x) + Math.abs(event.screenY - downPoint.y) > 4
       return
     }
@@ -1006,7 +1038,12 @@
     if (event.button !== 0 || !inside) return
     dragging = true
     moved = false
+    activePointerId = event.pointerId
     downPoint = { x: event.screenX, y: event.screenY }
+    // Capture pointer so fast drags or releasing over another window always deliver pointerup.
+    try {
+      if (typeof canvas.setPointerCapture === 'function') canvas.setPointerCapture(event.pointerId)
+    } catch { /* ignore */ }
     setState('drag')
     document.body.style.cursor = 'grabbing'
     api.dragStart({ x: event.screenX, y: event.screenY })
@@ -1016,9 +1053,13 @@
     if (event.button === 1) event.preventDefault()
   })
 
-  function releasePointer(cancelled) {
+  function releasePointer(cancelled, event) {
     if (!dragging) return
     dragging = false
+    releasePointerCaptureSafe()
+    if (event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      updateInteractivity({ x: event.clientX, y: event.clientY })
+    }
     document.body.style.cursor = interactive ? 'grab' : 'default'
     if (cancelled) {
       if (typeof api.dragCancel === 'function') api.dragCancel()
@@ -1028,18 +1069,16 @@
     // Never send a plain 'idle' while tucked: absorbWhileTucked would overwrite activeMode
     // to 'idle' before main's untucked:true arrives. When not tucked, restore activeMode
     // (not hard-coded 'idle') and also recover from 'drag' on cancel or sub-4px moves.
-    if (!isTucked() && state === 'drag') {
-      if (agentLive && (agentLive.phase === 'working' || agentLive.phase === 'attention')) applyAgentState(agentLive)
-      else setState(activeMode)
-    }
+    exitDragVisual()
   }
 
-  window.addEventListener('pointerup', () => releasePointer(false))
+  window.addEventListener('pointerup', event => releasePointer(false, event))
 
-  // The pointer can be taken away from us (released over another window, window lost
-  // focus). Without this the drag flag stayed true and the pet stopped responding to the
-  // cursor entirely.
-  window.addEventListener('pointercancel', () => releasePointer(true))
+  // The pointer can be taken away from us (released over another window, OS stole capture,
+  // window lost focus). Without these the drag flag stayed true and the pet stayed dangling
+  // in `drag` pose until clicked again.
+  window.addEventListener('pointercancel', event => releasePointer(true, event))
+  if (typeof canvas.addEventListener === 'function') canvas.addEventListener('lostpointercapture', () => releasePointer(true))
   window.addEventListener('blur', () => releasePointer(true))
 
   window.addEventListener('contextmenu', event => {
@@ -1233,6 +1272,22 @@
       applyAgentState(payload)
       return
     }
+    // Main-process drag termination (from blur, off-window release fallback, or drop):
+    // always clear renderer drag state so a missed pointerup can never freeze the pet in drag pose.
+    if (next === 'drag-end') {
+      dragging = false
+      releasePointerCaptureSafe()
+      document.body.style.cursor = interactive ? 'grab' : 'default'
+      if (payload.untucked) {
+        tuckedFacing = null
+        tuckVisibleSpan = null
+        clearTuckClock()
+      }
+      exitDragVisual()
+      return
+    }
+    // Guard against a late untuck-to-drag IPC arriving right after the user already released.
+    if (next === 'drag' && payload && payload.untucked && !dragging) return
     // every branch forwards the payload: it carries `untucked`, without which the pet could
     // never leave the tuck pose again
     if (next === 'working') setState('working', payload)

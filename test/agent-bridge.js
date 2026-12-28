@@ -340,6 +340,8 @@ async function run() {
   fs.mkdirSync(path.join(env.homeDir, '.gemini', 'config'), { recursive: true })
   fs.mkdirSync(path.join(env.homeDir, '.qoder-cn'), { recursive: true })
   fs.writeFileSync(path.join(env.homeDir, '.qoder-cn', 'settings.json'), JSON.stringify({ enabledPlugins: { demo: true }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo user-hook' }] }] } }, null, 2))
+  fs.mkdirSync(path.join(env.homeDir, '.dsh', 'profiles', 'default'), { recursive: true })
+  fs.writeFileSync(path.join(env.homeDir, '.dsh', 'profiles', 'default', 'cordis.patch.yml'), '- id: cli-keep\n  name: "@demo/cli-keep"\n', 'utf8')
   fs.mkdirSync(path.join(env.appData, 'tokenworks-desktop-harness', 'profiles', 'desktop'), { recursive: true })
   fs.writeFileSync(path.join(env.appData, 'tokenworks-desktop-harness', 'profiles', 'desktop', 'cordis.patch.yml'), '- id: existing-plugin\n  name: "@demo/keep"\n', 'utf8')
   fs.mkdirSync(path.join(env.homeDir, '.claude'), { recursive: true })
@@ -368,10 +370,13 @@ async function run() {
   ok(qoderAfter.hooks.Stop.some(e => JSON.stringify(e).includes('echo user-hook')), 'qoder: existing user hook lost')
   ok(qoderAfter.hooks.PermissionRequest.some(e => JSON.stringify(e).includes('jiminai-pet-bridge')), 'qoder: PermissionRequest hook missing')
 
-  // Verify DeepSeek Harness preserved existing YAML entry AND created ESM plugin
+  // Verify DeepSeek Harness preserved existing YAML entries, wrote explicit index.mjs entry paths (no ERR_UNSUPPORTED_DIR_IMPORT), and installed into both CLI & Desktop targets
+  const dshCliPatchFile = path.join(env.homeDir, '.dsh', 'profiles', 'default', 'cordis.patch.yml')
+  const dshCliYaml = fs.readFileSync(dshCliPatchFile, 'utf8')
+  ok(dshCliYaml.includes('@demo/cli-keep') && dshCliYaml.includes('jiminai-pet-bridge/index.mjs"'), 'dsh cli: cordis.patch.yml missing index.mjs entry: ' + dshCliYaml)
   const dshPatchFile = path.join(env.appData, 'tokenworks-desktop-harness', 'profiles', 'desktop', 'cordis.patch.yml')
   const dshYaml = fs.readFileSync(dshPatchFile, 'utf8')
-  ok(dshYaml.includes('@demo/keep') && dshYaml.includes('jiminai-pet-bridge'), 'dsh: cordis.patch.yml merge broken')
+  ok(dshYaml.includes('@demo/keep') && dshYaml.includes('jiminai-pet-bridge/index.mjs"'), 'dsh desktop: cordis.patch.yml missing index.mjs entry: ' + dshYaml)
   const dshPluginJs = path.join(env.appData, 'tokenworks-desktop-harness', 'plugins', 'jiminai-pet-bridge', 'index.mjs')
   ok(fs.existsSync(dshPluginJs) && fs.readFileSync(dshPluginJs, 'utf8').includes("ctx.on('session/event'"), 'dsh: Cordis plugin index.mjs missing')
 
@@ -407,8 +412,11 @@ async function run() {
   ok(qoderFinal.enabledPlugins && qoderFinal.enabledPlugins.demo === true, 'qoder uninstall damaged enabledPlugins')
   ok(qoderFinal.hooks && qoderFinal.hooks.Stop && qoderFinal.hooks.Stop.length === 1, 'qoder uninstall damaged existing user Stop hook')
   ok(!qoderFinal.hooks.PermissionRequest, 'qoder uninstall left PermissionRequest behind')
+  const dshCliFinal = fs.readFileSync(dshCliPatchFile, 'utf8')
+  ok(dshCliFinal.includes('@demo/cli-keep') && !dshCliFinal.includes('jiminai-pet-bridge'), 'dsh cli uninstall damaged YAML')
   const dshFinal = fs.readFileSync(dshPatchFile, 'utf8')
   ok(dshFinal.includes('@demo/keep') && !dshFinal.includes('jiminai-pet-bridge'), 'dsh uninstall damaged YAML')
+  ok(snippetForAgent('dsh', testPort, env).includes('jiminai-pet-bridge/index.mjs"'), 'dsh snippet missing index.mjs')
   ok(snippetForAgent('codex', testPort, env).includes('hooks = true'), 'codex snippet invalid')
 
   try { fs.rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* ignore */ }

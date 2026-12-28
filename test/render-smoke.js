@@ -24,11 +24,17 @@ const context = new Proxy({}, {
   set(target, key, value) { target[key] = value; return true },
 })
 
+const canvasListeners = new Map()
+const capturedPointers = new Set()
 const canvas = {
   style: {},
   width: 0,
   height: 0,
   getContext: () => context,
+  addEventListener: (type, handler) => { canvasListeners.set(type, handler) },
+  setPointerCapture: id => { capturedPointers.add(id) },
+  hasPointerCapture: id => capturedPointers.has(id),
+  releasePointerCapture: id => { capturedPointers.delete(id) },
 }
 // Stable element handles: pet.js keeps a reference to the bubble/badge it was given, so a
 // fresh object per getElementById() call would make "did it show a bubble?" unanswerable.
@@ -590,7 +596,7 @@ const greetHoldSkin = {
   frame: { width: 100, height: 128 },
   badge: null,
   tuck: null,
-  schedule: { 'greet-any': [[0, 0], [23, 59]] },
+  schedule: { 'greet-any': [[0, 0], [24, 0]] },
   lineWindows: null,
   lineAnimations: null,
   lines: { 'greet-any': ['现在 {time} 喵'] },
@@ -788,8 +794,51 @@ const agentIdleClearOk = drawn.some(src => src && src.endsWith('/idle.webp')) &&
 const agentLiveOk = agentReadQuietOk && agentWriteBubbleOk && agentAttentionOk && agentAttentionClearedOk && agentNoClobberByAutoOrSleepOk && agentRespectsQuotaBubbleOk && agentWorkClockOk && agentDoneHoldOk && agentTuckNotifyOk && agentUntuckResumeOk && agentIdleClearOk
 steps.push('agent-live')
 
+// ---------------------------------------------------------------- sticky-drag defense (5 layers)
+// (1) pointerdown captures pointer & pointermove with buttons===0 releases immediately
+// (2) lostpointercapture cancels drag cleanly
+// (3) main-process drag-end IPC clears drag even if pointerup never arrived
+// (4) late {state:'drag', untucked:true} after release cannot re-enter stuck drag
+window.__onState({ state: 'idle', untucked: true })
+window.__onState({ state: 'mode', mode: 'idle', manual: true })
+runFrames(2)
+const sdMove = listeners.get('pointermove')
+const sdDown = listeners.get('pointerdown')
+const sdLostCap = canvasListeners.get('lostpointercapture')
+apiCalls.dragEnd = 0
+apiCalls.dragCancel = 0
+capturedPointers.clear()
+sdDown({ button: 0, pointerId: 7, clientX: 90, clientY: 120, screenX: 100, screenY: 100 })
+const capturedOnDownOk = capturedPointers.has(7)
+drawn.length = 0
+sdMove({ buttons: 0, clientX: 95, clientY: 125, screenX: 105, screenY: 105 })
+runFrames(2)
+const buttonsZeroReleaseOk = !capturedPointers.has(7) && apiCalls.dragEnd === 1 && drawn.some(src => src && src.endsWith('/idle.webp'))
+
+apiCalls.dragCancel = 0
+sdDown({ button: 0, pointerId: 8, clientX: 90, clientY: 120, screenX: 100, screenY: 100 })
+drawn.length = 0
+if (sdLostCap) sdLostCap({})
+runFrames(2)
+const lostCaptureReleaseOk = !capturedPointers.has(8) && apiCalls.dragCancel === 1 && drawn.some(src => src && src.endsWith('/idle.webp'))
+
+sdDown({ button: 0, pointerId: 9, clientX: 90, clientY: 120, screenX: 100, screenY: 100 })
+runFrames(1)
+drawn.length = 0
+window.__onState({ state: 'drag-end', untucked: false })
+runFrames(2)
+const mainDragEndOk = !capturedPointers.has(9) && drawn.some(src => src && src.endsWith('/idle.webp'))
+
+drawn.length = 0
+window.__onState({ state: 'drag', untucked: true })
+runFrames(2)
+const lateUntuckDragIgnoredOk = !drawn.some(src => src && src.endsWith('/drag.webp'))
+
+const stickyDragOk = capturedOnDownOk && buttonsZeroReleaseOk && lostCaptureReleaseOk && mainDragEndOk && lateUntuckDragIgnoredOk
+steps.push('sticky-drag')
+
 console.log(JSON.stringify({
-  ok: drawCalls > 0 && peekOk && morphOk && modeOk && byeOk && tuckStableOk && lockQuietOk && unlockedTellsOk && stillTuckedOk && leftEdgeOk && tuckClockOk && tuckSaveOk && singleLoopOk && decodeRetryOk && blurCancelOk && sheetOk && relaxOk && aspectOk && paceOk && dragModeOk && greetTimerOk && middleClickQuotaOk && greetHoldAndAllModesOk && skinSwitchRaceOk && agentLiveOk,
+  ok: drawCalls > 0 && peekOk && morphOk && modeOk && byeOk && tuckStableOk && lockQuietOk && unlockedTellsOk && stillTuckedOk && leftEdgeOk && tuckClockOk && tuckSaveOk && singleLoopOk && decodeRetryOk && blurCancelOk && sheetOk && relaxOk && aspectOk && paceOk && dragModeOk && greetTimerOk && middleClickQuotaOk && greetHoldAndAllModesOk && skinSwitchRaceOk && agentLiveOk && stickyDragOk,
   drawCalls,
   steps,
   listeners: [...listeners.keys()],
@@ -855,9 +904,15 @@ console.log(JSON.stringify({
   agentTuckNotifyOk,
   agentUntuckResumeOk,
   agentIdleClearOk,
+  stickyDragOk,
+  capturedOnDownOk,
+  buttonsZeroReleaseOk,
+  lostCaptureReleaseOk,
+  mainDragEndOk,
+  lateUntuckDragIgnoredOk,
   apiCalls,
   morphFrame,
   peekChecks: peekChecks.filter(check => !check.ok),
 }, null, 2))
 
-if (!peekOk || !morphOk || !modeOk || !byeOk || !tuckStableOk || !lockQuietOk || !unlockedTellsOk || !stillTuckedOk || !leftEdgeOk || !tuckClockOk || !tuckSaveOk || !singleLoopOk || !decodeRetryOk || !blurCancelOk || !sheetOk || !relaxOk || !aspectOk || !paceOk || !dragModeOk || !greetTimerOk || !middleClickQuotaOk || !greetHoldAndAllModesOk || !skinSwitchRaceOk || !agentLiveOk) process.exitCode = 1
+if (!peekOk || !morphOk || !modeOk || !byeOk || !tuckStableOk || !lockQuietOk || !unlockedTellsOk || !stillTuckedOk || !leftEdgeOk || !tuckClockOk || !tuckSaveOk || !singleLoopOk || !decodeRetryOk || !blurCancelOk || !sheetOk || !relaxOk || !aspectOk || !paceOk || !dragModeOk || !greetTimerOk || !middleClickQuotaOk || !greetHoldAndAllModesOk || !skinSwitchRaceOk || !agentLiveOk || !stickyDragOk) process.exitCode = 1

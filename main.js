@@ -1187,7 +1187,11 @@ function endDrag(clicked) {
     // Nothing was dragged. A click says hello; a cancel (window lost focus, pointer
     // released off-window) must leave the position and the tucked flag alone — clamping
     // here used to yank a tucked pet back onto the screen and drop `settings.tucked`.
-    if (!clicked) return
+    if (!clicked) {
+      // Still inform the renderer that drag ended so a missed pointerup never leaves it stuck in drag pose.
+      win.webContents.send('pet:state', { state: 'drag-end', untucked: false })
+      return
+    }
     if (settings.tucked) removeTuck()
     win.webContents.send('pet:interact')
     return
@@ -1211,6 +1215,7 @@ function endDrag(clicked) {
   settings.tucked = null
   saveSettings()
   if (wasTucked) win.webContents.send('pet:state', { state: 'idle', untucked: true })
+  else win.webContents.send('pet:state', { state: 'drag-end', untucked: false })
 }
 
 function buildTray() {

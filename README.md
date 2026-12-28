@@ -129,7 +129,7 @@ npm run dist:zip     # 打包：dist/ 下的 zip
 
 ### 3. 内置「代理防漏护盾」怎么选（人人通用）
 
-在桌宠 **右键 → 设置… → 反重力额度（Antigravity CLI）** 中提供三种网络模式，默认同时开启**「防裸连保护」**：
+在桌宠 **右键 → 设置… → 反重力额度（Antigravity CLI）** 中提供三种网络模式，默认同时开启 **「防裸连保护」**：
 
 | 你的网络环境 | 推荐设置 | 说明 |
 | --- | --- | --- |
@@ -151,12 +151,12 @@ npm run dist:zip     # 打包：dist/ 下的 zip
 | --- | --- | --- | --- | --- |
 | **Antigravity** | 设置页一键装全局插件（`~/.gemini/config/plugins/jiminai-pet-bridge/`） | ✅ 精准 | ✅ `ask_question` 等阻塞提问（不误报已放行命令） | ✅ 精准（自动识别 `fullyIdle: false` 后台任务） |
 | **Qoder / Qoder CN** | 设置页一键写入原生 HTTP Hook（`~/.qoder-cn/settings.json` 或 `~/.qoder/settings.json`） | ✅ 精准 | ✅ 100% 精准（`PermissionRequest` / `Notification`） | ✅ 精准（仅整轮 `Stop`，忽略单项 `TaskCompleted`） |
-| **DeepSeek Harness（词元工坊）** | 设置页一键挂载本地非阻塞 Cordis 插件（`cordis.patch.yml`） | ✅ 精准 | ✅ 100% 精准（`approval/asked`） | ✅ 精准（过滤子会话 `turn/end`） |
+| **DeepSeek Harness (`dsh`)** | 设置页一键挂载本地非阻塞 Cordis 插件（`cordis.patch.yml` 指向 `index.mjs`，兼容 CLI 与词元工坊桌面版；安装后需从托盘完全退出并重启） | ✅ 精准 | ✅ 100% 精准（`approval/asked`） | ✅ 精准（过滤子会话 `turn/end`） |
 | **Claude Code** | 设置页一键写入原生 HTTP Hook（`~/.claude/settings.json`） | ✅ 精准 | ✅ 100% 精准 | ✅ 精准 |
 | **Cursor / Gemini CLI / Codex** | 设置页一键写入或复制官方配置 | ✅ 支持 | Gemini CLI / Codex 支持 | ✅ 支持 |
 
 - **防闪切与防误触发**：快速工具调用（20–80ms）自带 **1.5 秒最短可视停留**不再一闪而过；`done` 带 **600ms 防抖**避免连贯子步骤提前庆祝；默认静静切姿势不刷屏，也可在设置页开启「工作动作也弹简短气泡」与「工作时允许报时/问候（确认/完成/失败和额度气泡时自动避让）」。
-- **多任务并发不打架**：支持同 Agent 开多个对话，也支持 Antigravity + Qoder + 词元工坊 同时运行——按 `(来源, 会话ID)` 独立隔离，气泡带 `[Agent名]` 来源前缀；优先级严格固定为 `需要确认 > 完成/失败横幅（受保护不被别家工作动作砍断，并提示另有 N 个任务进行中）> 工作中`。
+- **多任务并发不打架**：支持同 Agent 开多个对话，也支持 Antigravity + Qoder + DeepSeek Harness 同时运行——按 `(来源, 会话ID)` 独立隔离，气泡带 `[Agent名]` 来源前缀；优先级严格固定为 `需要确认 > 完成/失败横幅（受保护不被别家工作动作砍断，并提示另有 N 个任务进行中）> 工作中`。
 - **一键安全接入**：在 **设置… → Agent 与额度** 中点击「一键安装」会自动备份原配置（`.jiminai-backup`）并仅增删桌宠项；随时可一键卸载。所有 `curl.exe` 钩子均自带 `--noproxy "*"`，开了 Clash / v2rayN 环境变量也能稳定直连 `127.0.0.1`。
 - **任意其他 Agent / 脚本通用接口**：向 `http://127.0.0.1:27182/event` POST 极简 JSON 即可驱动：
   ```powershell

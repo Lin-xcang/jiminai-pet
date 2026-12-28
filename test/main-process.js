@@ -1003,6 +1003,46 @@ async function runAsyncScenarios() {
     ok(thinkMsg && thinkMsg.pose === 'think' && thinkMsg.showBubble === false,
       'agent-bridge: toolPoses=false should collapse search to think quietly: ' + JSON.stringify(thinkMsg))
   }
+
+  // ------------------------------------------------------------------ 28. drag end always notifies renderer (sticky-drag regression)
+  {
+    const { pet } = boot({ skin: 'gemini', size: 100, x: 500, y: 300 })
+    fake.sent.length = 0
+    // (a) Normal desktop drag & drop (untucked -> untucked) must emit drag-end
+    fake.cursor = { x: 540, y: 340 }
+    dragStart({ x: 540, y: 340 })
+    fake.cursor = { x: 640, y: 400 }; tick()
+    dragEnd()
+    ok(lastState() && lastState().state === 'drag-end' && lastState().untucked === false,
+      'sticky-drag: normal desktop drop must send drag-end, got ' + JSON.stringify(lastState()))
+
+    // (b) Off-window release fallback (tickDrag > 350ms outside window) must ALSO send drag-end
+    fake.sent.length = 0
+    fake.cursor = { x: 620, y: 380 }
+    dragStart({ x: 620, y: 380 })
+    pet.setPosition(1200, 600)              // simulate window separated from cursor
+    advance(400)
+    tick()
+    ok(lastState() && lastState().state === 'drag-end',
+      'sticky-drag: off-window timeout endDrag must send drag-end, got ' + JSON.stringify(lastState()))
+
+    // (b2) Still-cursor safety timeout (> 5000ms) must ALSO send drag-end
+    fake.sent.length = 0
+    fake.cursor = { x: 1240, y: 640 }
+    dragStart({ x: 1240, y: 640 })
+    advance(5100)
+    tick()
+    ok(lastState() && lastState().state === 'drag-end',
+      'sticky-drag: 5s still timeout endDrag must send drag-end, got ' + JSON.stringify(lastState()))
+
+    // (c) Window blur during a non-moved press must send drag-end (not stay stuck in drag)
+    fake.sent.length = 0
+    fake.cursor = { x: pet.bounds.x + 60, y: pet.bounds.y + 60 }
+    dragStart({ x: pet.bounds.x + 60, y: pet.bounds.y + 60 })
+    pet.emit('blur')
+    ok(lastState() && lastState().state === 'drag-end',
+      'sticky-drag: window blur must send drag-end, got ' + JSON.stringify(lastState()))
+  }
 }
 
 runAsyncScenarios().then(() => {
