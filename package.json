@@ -1,0 +1,59 @@
+{
+  "name": "gemini-desktop-pet",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A standalone desktop pet for Windows that plays skin packages (skin.json + image frames).",
+  "main": "main.js",
+  "license": "MIT",
+  "author": "Lin-xcang",
+  "homepage": "https://github.com/Lin-xcang/jiminai-pet#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lin-xcang/jiminai-pet.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Lin-xcang/jiminai-pet/issues"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node lib/selftest.js && node test/render-smoke.js && node test/greet-time.js && node test/agy-quota.js && node test/agent-bridge.js && node test/main-process.js",
+    "test:settings": "electron test/settings-page.js",
+    "dist": "electron-builder --win portable",
+    "dist:zip": "electron-builder --win zip"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.github.jiminai.pet",
+    "productName": "JiminaiPet",
+    "artifactName": "${productName}-${version}-win-${arch}.${ext}",
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "renderer/**",
+      "skins/**",
+      "assets/**",
+      "package.json",
+      "LICENSE",
+      "LICENSE-skin",
+      "THIRD-PARTY-NOTICES.md",
+      "使用说明.txt"
+    ],
+    "extraFiles": [
+      "使用说明.txt",
+      "THIRD-PARTY-NOTICES.md",
+      "LICENSE",
+      "LICENSE-skin"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "zip"
+      ],
+      "icon": "assets/icon.ico"
+    }
+  }
+}

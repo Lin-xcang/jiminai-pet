@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+release/
+*.log
+.DS_Store
+Thumbs.db
+pet-settings.json
+pet-overrides.json
+# packaged binaries never go into git history: they belong to Releases
+*.exe
+*.zip

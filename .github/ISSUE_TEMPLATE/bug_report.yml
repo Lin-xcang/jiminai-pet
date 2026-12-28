@@ -1,0 +1,63 @@
+name: Bug 报告
+description: 桌宠行为不对、启动失败、设置不生效……
+title: '[bug] '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先看 README 的「常见问题」。报 bug 时**版本号 + 复现步骤 + 日志**三样缺一不可，
+        没有日志的问题通常没法查。
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 发行包文件名或 `package.json` 里的 version
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: 你用哪种方式运行
+      options:
+        - 便携版 exe
+        - zip / 文件夹版
+        - 从源码 npm start
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: 系统
+      placeholder: Windows 11 23H2 / 显示缩放 150% / 双屏
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从启动开始一步步写，能稳定复现最好
+      placeholder: |
+        1. 启动桌宠
+        2. 拖到屏幕左边缘
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望 vs 实际
+      placeholder: 期望……实际……
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: |
+        文件夹版：把 `启动桌宠.bat` 改成用 `cmd` 跑，或按 README「从源码运行」用 `npm start` 复现，
+        把控制台输出贴上来。注意日志里可能含你的用户名路径，可以打码。
+      render: text
+    validations:
+      required: false

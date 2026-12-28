@@ -1,0 +1,46 @@
+示例形象 skins/ 的素材许可
+==========================
+
+本目录中的角色美术为**同人二创素材**（非官方），按
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+（CC BY-NC-SA 4.0，https://creativecommons.org/licenses/by-nc-sa/4.0/ ）提供。
+
+署名（必须保留）
+----------------
+- 形象设定：参考社区流行的「Gemini 娘」设定（猫耳、异色瞳、四芒星发饰）；
+  「Gemini」是 Google LLC 的商标，本项目为非官方同人作品，与 Google LLC 无关。
+- 立绘素材：CrossPet / lokicorvus
+  https://github.com/lokicorvus/crosspet/tree/main/characters/gemini
+  （该仓库的角色美术同样以 CC BY-NC-SA 4.0 授权，见其 characters/LICENSE.md）
+- 参考发布页（仅供溯源，不作为授权依据）：
+  https://genderswapai.com/zh-CN/ai-gijinka/gemini
+- 本项目的改动：按桌面宠物的画框做裁切/缩放/配色统一，部分立绘（如 greet-noon、
+  greet-evening、greet-night）在原有设定基础上用 AI 重绘或补绘，并做透明通道清理；
+  帧切分与 skin.json 封装由本项目完成。
+
+你可以
+------
+- 免费下载、修改，用于**个人、非商业**用途（包括二次创作）；
+- 在自己的非商业项目中引用，前提是遵守下面的条款。
+
+你必须
+------
+- **署名**：保留上面列出的作者、来源与许可链接；
+- **非商业**：不得用于商业产品、付费内容、广告变现或以此换取报酬；
+- **相同方式共享**：基于这些素材的改编作品须以 CC BY-NC-SA 4.0 发布；
+- 附上许可链接：https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+你不可以
+--------
+- 增加额外限制（如禁止转载、要求付费授权）；
+- 暗示原作者、CrossPet 或 Google LLC 为你的项目背书；
+- 使用 Google 的 logo、产品图标或品牌视觉元素。
+
+说明与免责
+----------
+1. 程序代码在仓库根目录 LICENSE（MIT）下，**不属于本文件范围**；代码与素材分开授权，
+   MIT 不会覆盖这里的素材条款。
+2. 个别素材若来自第三方站点或作品（例如立牌、三视图类），其权利以原出处为准；
+   本项目仅做了格式转换与裁切，不代表原出处授予了再分发许可。
+3. 如果你是原作者/权利人，认为这里的用法不妥，请在仓库提 Issue，我们会修改或移除。
+4. 完整条款：https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode

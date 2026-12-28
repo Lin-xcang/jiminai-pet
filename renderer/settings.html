@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline'; img-src 'self' file: data:">
+<title>桌宠设置</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0 0 68px; background: #1b1526; color: #e8e2f2;
+    font: 13px/1.55 "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    position: sticky; top: 0; z-index: 6; background: #241b33;
+    padding: 10px 16px 0; border-bottom: 1px solid #3a2c52;
+  }
+  .headTop { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  header h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: .4px; }
+  header .sub { color: #9a8db3; font-size: 11.5px; }
+  .tabs { display: flex; gap: 6px; margin-top: 9px; overflow-x: auto; }
+  .tabBtn {
+    background: transparent; color: #b7abd0; border: 0; border-bottom: 2px solid transparent;
+    border-radius: 6px 6px 0 0; padding: 7px 14px 8px; font: inherit; font-weight: 500;
+    cursor: pointer; white-space: nowrap; transition: color .15s, background .15s;
+  }
+  .tabBtn:hover { color: #eee8fa; background: rgba(160, 107, 255, 0.1); }
+  .tabBtn.active { color: #f4eeff; font-weight: 600; border-bottom-color: #a06bff; background: rgba(160, 107, 255, 0.14); }
+  .tabPane { display: none; }
+  .tabPane.active { display: block; }
+  section { margin: 14px 16px; }
+  h2 { font-size: 13px; color: #c8b6ea; margin: 0 0 7px; font-weight: 600; }
+  .card { background: #241b33; border: 1px solid #3a2c52; border-radius: 10px; padding: 11px 14px; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 6px 0; flex-wrap: wrap; }
+  .row > label { min-width: 92px; color: #c9bfdc; flex-shrink: 0; }
+  .row .value { min-width: 50px; text-align: right; color: #9ad2ff; font-variant-numeric: tabular-nums; }
+  .row .hint { flex: 1; min-width: 160px; margin: 0; }
+  .divider { border: 0; border-top: 1px dashed #3a2c52; margin: 10px 0; }
+  input[type=range] { flex: 1; min-width: 120px; accent-color: #a06bff; }
+  select, textarea, input[type=text], input[type=number] {
+    background: #180f24; color: #ece6f8; border: 1px solid #43325e; border-radius: 6px; padding: 5px 7px; font: inherit;
+  }
+  input[type=number] { width: 96px; }
+  textarea { width: 100%; min-height: 58px; resize: vertical; line-height: 1.5; }
+  .skins { display: flex; gap: 8px; flex-wrap: wrap; }
+  .skin { border: 1px solid #43325e; border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+  .skin.active { border-color: #a06bff; background: #2d2141; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .lineRow { border-top: 1px dashed #3a2c52; padding: 9px 0 4px; }
+  .lineRow:first-of-type { border-top: 0; }
+  .lineHead { display: flex; gap: 8px; align-items: center; margin-bottom: 5px; }
+  .lineHead code { color: #f0c987; background: #180f24; padding: 1px 6px; border-radius: 4px; }
+  .hint { color: #8f83a8; font-size: 11.5px; margin: 4px 0 0; }
+  details.fold {
+    margin-top: 8px; background: #180f24; border: 1px solid #3a2c52; border-radius: 8px; padding: 6px 10px;
+  }
+  details.fold > summary {
+    cursor: pointer; color: #b9a8dc; font-size: 12px; font-weight: 500; user-select: none; list-style: none;
+  }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary::before { content: '▸ '; color: #a06bff; }
+  details.fold[open] > summary::before { content: '▾ '; }
+  details.fold > .foldBody { margin-top: 8px; }
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: #241b33; border-top: 1px solid #3a2c52;
+    padding: 9px 16px; display: flex; gap: 10px; align-items: center;
+  }
+  button { background: #a06bff; color: #1a1024; border: 0; border-radius: 8px; padding: 7px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+  button.ghost { background: transparent; color: #c9bfdc; border: 1px solid #43325e; font-weight: 400; }
+  button.sm { padding: 4px 10px; font-size: 11.5px; border-radius: 6px; }
+  #status { color: #9ad2ff; font-size: 12px; }
+  .toggles { display: flex; flex-wrap: wrap; gap: 12px; }
+  .toggles label { display: flex; gap: 6px; align-items: center; color: #d8cfec; }
+  .pool { margin: 12px 0 4px; }
+  .pool:first-child { margin-top: 2px; }
+  .pool h3 { font-size: 12.5px; margin: 0 0 7px; color: #c8b6ea; font-weight: 600; }
+  .pool h3 .hint { font-weight: 400; }
+  .poolGrid { display: flex; flex-wrap: wrap; gap: 7px; }
+  .actionChip {
+    display: flex; flex-direction: column; align-items: center; gap: 3px; width: 74px;
+    padding: 4px 4px; border: 1px solid #43325e; border-radius: 8px;
+    cursor: pointer; background: #180f24; font-size: 10.5px; color: #b9aed0; line-height: 1.2;
+  }
+  .actionChip img { width: 60px; height: 66px; object-fit: contain; }
+  .actionChip span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .actionChip.on { border-color: #a06bff; background: #2d2141; color: #f0e9ff; }
+  .actionChip input { display: none; }
+  #preview {
+    position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+    background: rgba(10, 6, 18, 0.82); backdrop-filter: blur(2px);
+  }
+  #preview[hidden] { display: none; }
+  .previewCard {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    background: #241b33; border: 1px solid #5b47a6; border-radius: 14px; padding: 18px 22px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  }
+  #previewImage { width: 360px; height: 420px; object-fit: contain; transform-origin: 50% 100%; }
+  .previewFoot { display: flex; gap: 10px; align-items: baseline; color: #c8b6ea; }
+  .previewFoot code { color: #f0c987; background: #180f24; padding: 1px 8px; border-radius: 5px; }
+  .agyBox { margin-top: 8px; padding: 9px 11px; background: #180f24; border: 1px solid #3a2c52; border-radius: 8px; }
+  .agyItem { margin: 6px 0; }
+  .agyItemHead { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: #e2daf3; }
+  .agyBar { height: 7px; margin-top: 4px; border-radius: 999px; background: #2d2141; overflow: hidden; }
+  .agyFill { height: 100%; border-radius: 999px; background: #5bd69f; transition: width 0.25s ease; }
+  .agyFill.warn { background: #f0b85a; }
+  .agyFill.low { background: #ff6b8a; }
+  .agyCmd { display: block; margin-top: 5px; padding: 5px 8px; background: #120b1c; border: 1px solid #3a2c52; border-radius: 6px; color: #9ad2ff; user-select: all; word-break: break-all; font-size: 11.5px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; border: 1px solid #43325e; color: #b9aed0; background: #180f24; }
+  .pill.ok { border-color: #3da374; color: #7ae4b3; background: rgba(61, 163, 116, 0.14); }
+  .pill.warn { border-color: #a06bff; color: #d6beff; background: rgba(160, 107, 255, 0.14); }
+  .pill.err { border-color: #d95d7a; color: #ff9ab0; background: rgba(217, 93, 122, 0.14); }
+  .agentList { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+  .agentRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; background: #180f24; border: 1px solid #3a2c52; border-radius: 8px; }
+  .agentInfo { flex: 1; min-width: 0; }
+  .agentTitle { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; color: #eee8fa; font-size: 12.5px; }
+  .agentBtns { display: flex; gap: 5px; flex-wrap: wrap; flex-shrink: 0; }
+  .agentBtns button, .simBtns button { padding: 3px 9px; font-size: 11.5px; border-radius: 6px; }
+  .simBtns { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .previewArt { animation: none; }
+  .motion-float { animation: petFloat 2.4s ease-in-out infinite; }
+  .motion-hop { animation: petHop 0.8s ease-in-out infinite; }
+  .motion-dangle { animation: petDangle 1.2s ease-in-out infinite; transform-origin: 50% 0; }
+  .motion-breathe { animation: petBreathe 2.6s ease-in-out infinite; }
+  .motion-sway { animation: petSway 2s ease-in-out infinite; }
+  .motion-shake { animation: petShake 0.24s linear infinite; }
+  @keyframes petFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+  @keyframes petHop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-22px); } }
+  @keyframes petDangle { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(6deg); } }
+  @keyframes petBreathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.04); } }
+  @keyframes petSway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+  @keyframes petShake { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(6px); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="headTop">
+    <h1>桌宠设置</h1>
+    <span class="sub">保存于 <code>%APPDATA%\gemini-desktop-pet\</code></span>
+  </div>
+  <nav class="tabs" id="settingsTabs" role="tablist">
+    <button type="button" class="tabBtn active" data-tab="look" role="tab" aria-selected="true">外观与贴边</button>
+    <button type="button" class="tabBtn" data-tab="rhythm" role="tab" aria-selected="false">节奏与联动</button>
+    <button type="button" class="tabBtn" data-tab="agent" role="tab" aria-selected="false">Agent 与额度</button>
+    <button type="button" class="tabBtn" data-tab="content" role="tab" aria-selected="false">动作与台词</button>
+  </nav>
+</header>
+
+<!-- Tab 1: 外观与贴边 -->
+<div class="tabPane active" id="pane-look">
+  <section>
+    <h2>形象与画面</h2>
+    <div class="card" id="displayCard">
+      <div class="row"><label>当前形象</label><div class="skins" id="skins"></div></div>
+      <div id="skinSizes"></div>
+      <input type="hidden" id="size"><span id="sizeV" hidden></span>
+      <div class="row"><label>亮度</label><input type="range" id="brightness" min="0.6" max="1.5" step="0.01"><span class="value" id="brightnessV"></span></div>
+      <div class="row"><label>饱和度</label><input type="range" id="saturation" min="0.6" max="1.5" step="0.01"><span class="value" id="saturationV"></span>
+        <button type="button" class="ghost sm" id="resetLook">重置画面</button></div>
+      <hr class="divider">
+      <div class="row"><label>当前模式</label>
+        <div class="toggles" id="modes">
+          <label><input type="radio" name="mode" value="idle"><span>待机</span></label>
+          <label><input type="radio" name="mode" value="working"><span>工作中</span></label>
+          <label><input type="radio" name="mode" value="relax"><span>放松</span></label>
+        </div>
+      </div>
+      <div class="row"><label>开机自启</label><input type="checkbox" id="autoStart"><span class="hint">登录 Windows 后自动启动（仅文件夹版可靠）</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>贴边行为</h2>
+    <div class="card">
+      <div class="row" id="tuckRow"><label>贴边露出</label><input type="range" id="tuckVisible" min="0.45" max="0.8" step="0.01"><span class="value" id="tuckVisibleV"></span></div>
+      <div class="row"><label>贴边高优先级</label><input type="checkbox" id="tuckLock"><span class="hint">贴边时不播随机动作、不因切换前台程序改模式，只保持贴边立绘。</span></div>
+      <div class="row"><label>贴边报时</label><input type="checkbox" id="tuckClock"><span class="hint">贴边时按设定间隔弹气泡报时。</span></div>
+      <div class="row"><label>报时间隔</label><input type="range" id="tuckClockMinutes" min="1" max="60" step="1"><span class="value" id="tuckClockMinutesV"></span><span class="hint">分钟（1–60）</span></div>
+    </div>
+  </section>
+</div>
+
+<!-- Tab 2: 节奏与联动 -->
+<div class="tabPane" id="pane-rhythm">
+  <section>
+    <h2>轮换节奏与时间问候</h2>
+    <div class="card">
+      <div class="row"><label>待机间隔</label><input type="range" id="rotationIdle" min="5" max="180" step="1"><span class="value" id="rotationIdleV"></span><span class="hint">平均间隔 ±35% 随机</span></div>
+      <div class="row"><label>工作中间隔</label><input type="range" id="rotationWorking" min="2" max="60" step="1"><span class="value" id="rotationWorkingV"></span><span class="hint">工作模式动作切换频率</span></div>
+      <div class="row"><label>放松间隔</label><input type="range" id="rotationRelax" min="4" max="120" step="1"><span class="value" id="rotationRelaxV"></span><span class="hint">放松模式动作切换频率</span></div>
+      <div class="row"><label>动作停留</label><input type="range" id="rotationHold" min="1" max="10" step="0.5"><span class="value" id="rotationHoldV"></span><span class="hint">单动作最短停留（问候翻倍最高 14 秒）</span></div>
+      <hr class="divider">
+      <div class="row"><label>时间问候间隔</label><input type="range" id="greetIntervalMinutes" min="0" max="180" step="5"><span class="value" id="greetIntervalMinutesV"></span><span class="hint">设 0 仅随待机池随机</span></div>
+      <div class="row"><label>全模式问候</label><input type="checkbox" id="greetInAllModes"><span class="hint">工作中 / 放松模式也自动播当前时段问候</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>系统联动</h2>
+    <div class="card">
+      <div class="row"><label>空闲打盹</label><input type="checkbox" id="followIdle"><span class="hint">键鼠空闲超时或锁屏自动打盹，动一下就醒（无需权限）</span></div>
+      <div class="row"><label>空闲阈值</label><input type="range" id="idleSleepMinutes" min="1" max="60" step="1"><span class="value" id="idleSleepMinutesV"></span><span class="hint">分钟</span></div>
+      <hr class="divider">
+      <div class="row"><label>跟随前台程序</label><input type="checkbox" id="followApps"><span class="hint">仅读前台进程名，自动切「工作中 / 放松」（手动切模式后暂停 15 分钟）</span></div>
+      <div class="grid2" style="margin-top:6px">
+        <div>
+          <p class="hint">工作类进程名（每行一个，不写 .exe）</p>
+          <textarea id="rulesWorking" spellcheck="false"></textarea>
+        </div>
+        <div>
+          <p class="hint">放松类进程名（重复时放松优先）</p>
+          <textarea id="rulesRelax" spellcheck="false"></textarea>
+        </div>
+      </div>
+      <details class="fold">
+        <summary>查看权限与隐私说明</summary>
+        <div class="foldBody hint">
+          只读前台窗口的<b>进程名</b>（如 <code>wps</code>、<code>steam</code>），不读窗口标题、不截屏、不记按键、不上传；
+          普通用户权限通过隐藏 PowerShell 子进程采样，取消勾选立即结束子进程。网页无法按网址区分，请写具体客户端进程名。
+        </div>
+      </details>
+    </div>
+  </section>
+</div>
+
+<!-- Tab 3: Agent 与额度 -->
+<div class="tabPane" id="pane-agent">
+  <section>
+    <h2>Agent 状态联动（思考 / 读写搜 / 确认 / 完成 / 失败）</h2>
+    <div class="card">
+      <div class="row"><label>开启状态联动</label><input type="checkbox" id="agentBridgeEnabled">
+        <span class="hint">仅监听本机 <code>127.0.0.1</code>（默认关闭，不暴露局域网）</span></div>
+      <div class="row"><label>本机端口</label><input type="number" id="agentBridgePort" min="1024" max="65535" step="1">
+        <span class="pill" id="agentBridgePill">未开启</span>
+        <button type="button" class="ghost sm" id="agentRefreshStatus">刷新状态</button></div>
+      <div class="row"><label>联动选项</label>
+        <div class="toggles">
+          <label><input type="checkbox" id="agentBridgeToolPoses"><span>细分读写搜/跑命令动作</span></label>
+          <label><input type="checkbox" id="agentBridgeWorkBubbles"><span>工作动作也弹简短气泡</span></label>
+          <label><input type="checkbox" id="agentBridgeTuckNotify"><span>贴边时弹气泡与角标提醒</span></label>
+          <label><input type="checkbox" id="agentBridgeAllowClock"><span>工作时允许报时/问候（确认/完成/失败时避让）</span></label>
+        </div>
+      </div>
+      <div class="agentList" id="agentList"></div>
+      <details class="fold" id="agentMoreFold">
+        <summary id="agentMoreSummary">更多 Agent 接入与通用 HTTP 接口</summary>
+        <div class="foldBody">
+          <div class="agentList" id="agentListMore" style="margin-top:0"></div>
+          <p class="hint" style="margin-top:8px">其他任意 Agent / 脚本通用接口（<code>state</code> 支持 <code>think / read / write / search / run / delegate / attention / done / failed / idle</code>）：</p>
+          <code class="agyCmd" id="agentCustomCmd"></code>
+        </div>
+      </details>
+      <details class="fold">
+        <summary>调试与模拟触发</summary>
+        <div class="foldBody">
+          <div class="hint" id="agentLastEvent" style="margin:0">尚未收到 Agent 事件。</div>
+          <div class="simBtns" id="agentSimBtns">
+            <button type="button" class="ghost" data-sim="think">思考</button>
+            <button type="button" class="ghost" data-sim="read">读文件</button>
+            <button type="button" class="ghost" data-sim="write">改代码</button>
+            <button type="button" class="ghost" data-sim="search">搜索</button>
+            <button type="button" class="ghost" data-sim="run">跑命令</button>
+            <button type="button" class="ghost" data-sim="attention">需要确认</button>
+            <button type="button" class="ghost" data-sim="done">完成</button>
+            <button type="button" class="ghost" data-sim="failed">失败</button>
+            <button type="button" class="ghost" data-sim="idle">恢复待机</button>
+          </div>
+        </div>
+      </details>
+      <div class="hint" id="agentActionNote" style="color:#9ad2ff;margin-top:6px"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>反重力额度（Antigravity CLI）</h2>
+    <div class="card">
+      <div class="row"><label>定时监控</label><input type="checkbox" id="agyQuotaEnabled">
+        <span class="hint">调用官方 <code>agy usage --json</code>（0 token 消耗；滚轮中键点宠物也可随时查询）</span></div>
+      <div class="row"><label>网络与防漏</label>
+        <select id="agyProxyMode" style="flex:1">
+          <option value="auto">自动跟随 Antigravity / 系统代理（推荐）</option>
+          <option value="custom">指定固定代理地址</option>
+          <option value="direct">直连（仅限全局 TUN / 软路由 / 海外）</option>
+        </select>
+        <label style="min-width:auto;display:flex;gap:5px;align-items:center"><input type="checkbox" id="agyRequireProxy"><span>防裸连保护</span></label>
+      </div>
+      <div class="row" id="agyProxyUrlRow"><label>固定代理地址</label><input type="text" id="agyProxyUrl" style="flex:1" placeholder="例如 http://127.0.0.1:7897 或 socks5://127.0.0.1:1080" spellcheck="false"></div>
+      <div class="row"><label>刷新间隔</label><input type="range" id="agyQuotaMinutes" min="1" max="60" step="1"><span class="value" id="agyQuotaMinutesV"></span><span class="hint">分钟</span></div>
+      <div class="row"><label>低额度提醒</label><input type="range" id="agyQuotaLowThreshold" min="0" max="50" step="5"><span class="value" id="agyQuotaLowThresholdV"></span><span class="hint">低于该值气泡提醒（0% 关）</span></div>
+      <div class="row"><label>agy 路径</label><input type="text" id="agyCliPath" style="flex:1" placeholder="留空自动查找 PATH 与 %LOCALAPPDATA%\agy\bin\agy.exe" spellcheck="false">
+        <button type="button" class="ghost sm" id="agyRefresh">立即检测 / 刷新</button></div>
+      <div class="agyBox" id="agyQuotaBox"></div>
+      <details class="fold">
+        <summary>首次安装 agy 与防裸连指引</summary>
+        <div class="foldBody hint">
+          1. 需先在本机安装并登录官方 <b>Antigravity CLI（<code>agy</code>）</b>；未开 TUN 请先挂本地代理端口（把 <code>7897</code> 换为你的代理端口），严禁裸连登录：
+          <code class="agyCmd">$env:HTTP_PROXY="http://127.0.0.1:7897"; $env:HTTPS_PROXY="http://127.0.0.1:7897"; irm https://antigravity.google/cli/install.ps1 | iex</code>
+          2. 装完新开 PowerShell（未开 TUN 同样先设上面两个变量），运行 <code>agy</code> 登录同账号后输入 <code>/exit</code> 退出。<br>
+          3. 点上方「立即检测 / 刷新」确认出口路线与额度正常，再按需开启定时监控。
+        </div>
+      </details>
+    </div>
+  </section>
+</div>
+
+<!-- Tab 4: 动作与台词 -->
+<div class="tabPane" id="pane-content">
+  <section>
+    <h2>动作分组</h2>
+    <div class="card">
+      <p class="hint" id="poolOwner" style="margin-top:0">点一下选中/取消，长按放大预览；每种模式至少留一个。</p>
+      <div id="pools"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>右键快捷菜单</h2>
+    <div class="card">
+      <div class="row" style="margin:0"><label>演示状态</label><div class="toggles" id="quickMenu"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>台词与立绘</h2>
+    <div class="card">
+      <p class="hint" style="margin-top:0">每行一句（最多 8 句、每句 120 字，<code>{time}</code> 自动替换为时间），仅保存修改项。</p>
+      <div id="lines"></div>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <button id="save">保存并应用</button>
+  <button class="ghost" id="reset">恢复默认台词/分组</button>
+  <button class="ghost" id="close">关闭</button>
+  <span id="status"></span>
+</footer>
+
+<div id="preview" hidden>
+  <div class="previewCard">
+    <img id="previewImage" class="previewArt" alt="">
+    <div class="previewFoot">
+      <code id="previewName">—</code>
+      <span class="hint" id="previewMotion"></span>
+    </div>
+    <button class="ghost" id="previewClose">关闭预览（Esc）</button>
+  </div>
+</div>
+
+<script src="settings.js"></script>
+</body>
+</html>

@@ -1,0 +1,505 @@
+{
+  "schemaVersion": 1,
+  "id": "gemini-standard",
+  "name": {
+    "zh-CN": "基米奈（标准版）",
+    "en": "Jiminai (standard proportions)"
+  },
+  "description": {
+    "zh-CN": "标准比例（三头身）的 Gemini 娘：比 Q 版更高挑，适合放在桌面长时间陪伴。",
+    "en": "The taller, standard-proportion Gemini Chan, for long sessions on the desktop."
+  },
+  "author": "CrossPet/lokicorvus; this project",
+  "license": "CC-BY-NC-SA-4.0",
+  "frame": {
+    "width": 600,
+    "height": 1008
+  },
+  "anchors": {
+    "badge": [
+      470,
+      90
+    ]
+  },
+  "animations": {
+    "idle": {
+      "image": "idle.webp",
+      "frameMs": [
+        1200
+      ]
+    },
+    "idle-two": {
+      "image": "idle-two.webp",
+      "frameMs": [
+        900
+      ]
+    },
+    "idle-three": {
+      "image": "idle-three.webp",
+      "frameMs": [
+        900
+      ]
+    },
+    "stretch": {
+      "image": "stretch.webp",
+      "frameMs": [
+        1200
+      ],
+      "playback": "once"
+    },
+    "yawn": {
+      "image": "yawn.webp",
+      "frameMs": [
+        1300
+      ],
+      "playback": "once"
+    },
+    "pat": {
+      "image": "pat.webp",
+      "frameMs": [
+        900
+      ],
+      "playback": "once"
+    },
+    "float": {
+      "image": "float.webp",
+      "frameMs": [
+        600
+      ],
+      "motion": "float"
+    },
+    "think": {
+      "image": "think.webp",
+      "frameMs": [
+        1100
+      ],
+      "motion": "sway"
+    },
+    "search": {
+      "image": "search.webp",
+      "frameMs": [
+        900
+      ]
+    },
+    "read": {
+      "image": "read.webp",
+      "frameMs": [
+        1100
+      ]
+    },
+    "write": {
+      "image": "write.webp",
+      "frameMs": [
+        700
+      ]
+    },
+    "delegate": {
+      "image": "delegate.webp",
+      "frameMs": [
+        900
+      ]
+    },
+    "run": {
+      "image": "run.webp",
+      "frameMs": [
+        300
+      ],
+      "motion": "hop"
+    },
+    "attention": {
+      "image": "attention.webp",
+      "frameMs": [
+        900
+      ],
+      "motion": "sway"
+    },
+    "done": {
+      "image": "done.webp",
+      "frameMs": [
+        500
+      ],
+      "repeat": 2,
+      "motion": "hop"
+    },
+    "react": {
+      "image": "react.webp",
+      "frameMs": [
+        600
+      ],
+      "repeat": 3
+    },
+    "failed": {
+      "image": "failed.webp",
+      "frameMs": [
+        900
+      ],
+      "playback": "once",
+      "motion": "shake"
+    },
+    "sleep": {
+      "image": "sleep.webp",
+      "frameMs": [
+        1600
+      ],
+      "motion": "breathe"
+    },
+    "drag": {
+      "image": "drag.webp",
+      "frameMs": [
+        600
+      ],
+      "motion": "dangle"
+    },
+    "peek": {
+      "image": "peek.webp",
+      "frameMs": [
+        1000
+      ]
+    },
+    "peek-right": {
+      "image": "peek-right.webp",
+      "frameMs": [
+        1000
+      ]
+    },
+    "greet-morning": {
+      "image": "greet.webp",
+      "frameMs": [
+        800
+      ],
+      "repeat": 2
+    },
+    "greet-noon": {
+      "image": "greet-noon.webp",
+      "frameMs": [
+        800
+      ],
+      "repeat": 2
+    },
+    "greet-evening": {
+      "image": "greet-evening.webp",
+      "frameMs": [
+        800
+      ],
+      "repeat": 2
+    },
+    "greet-night": {
+      "image": "greet-night.webp",
+      "frameMs": [
+        800
+      ],
+      "repeat": 2
+    },
+    "hum": {
+      "image": "hum.webp",
+      "frameMs": [
+        700
+      ]
+    },
+    "tired": {
+      "image": "tired.webp",
+      "frameMs": [
+        1200
+      ]
+    },
+    "annoyed": {
+      "image": "annoyed.webp",
+      "frameMs": [
+        600
+      ],
+      "motion": "shake"
+    },
+    "bye": {
+      "image": "bye.webp",
+      "frameMs": [
+        900
+      ],
+      "playback": "once"
+    },
+    "proud": {
+      "image": "proud.webp",
+      "frameMs": [
+        900
+      ],
+      "repeat": 2
+    },
+    "front": {
+      "image": "front.webp",
+      "frameMs": [
+        900
+      ]
+    },
+    "standee": {
+      "image": "standee.webp",
+      "frameMs": [
+        900
+      ]
+    },
+    "peek-wide": {
+      "image": "peek-wide.webp"
+    },
+    "peek-wide-right": {
+      "image": "peek-wide-right.webp"
+    }
+  },
+  "tuck": {
+    "big": "peek-wide",
+    "small": "peek",
+    "switch": 0.6,
+    "reference": 486.67
+  },
+  "states": {
+    "idle": [
+      "idle",
+      "idle-two",
+      "idle-three",
+      "standee",
+      "greet-morning",
+      "greet-noon",
+      "greet-evening",
+      "greet-night"
+    ],
+    "working": [
+      "think",
+      "search",
+      "read",
+      "write",
+      "delegate",
+      "run",
+      "tired",
+      "annoyed"
+    ],
+    "relax": [
+      "stretch",
+      "yawn",
+      "pat",
+      "float",
+      "hum",
+      "proud",
+      "sleep"
+    ]
+  },
+  "schedule": {
+    "greet-morning": [
+      [
+        5,
+        0
+      ],
+      [
+        11,
+        30
+      ]
+    ],
+    "greet-noon": [
+      [
+        11,
+        30
+      ],
+      [
+        17,
+        0
+      ]
+    ],
+    "greet-evening": [
+      [
+        17,
+        0
+      ],
+      [
+        22,
+        0
+      ]
+    ],
+    "greet-night": [
+      [
+        22,
+        0
+      ],
+      [
+        5,
+        0
+      ]
+    ]
+  },
+  "lines": {
+    "done": {
+      "zh-CN": [
+        "做完啦，快来看看喵！✦",
+        "都搞定啦，夸我夸我！"
+      ],
+      "en": [
+        "All done! Come and see.",
+        "Finished — praise me!"
+      ]
+    },
+    "attention": {
+      "zh-CN": [
+        "这里需要你确认一下喵～",
+        "有人要你拍板啦，来看看？"
+      ],
+      "en": [
+        "I need your input here.",
+        "Something needs your decision."
+      ]
+    },
+    "failed": {
+      "zh-CN": [
+        "喵呜…出了点问题",
+        "尾巴打结了，帮我看看？"
+      ],
+      "en": [
+        "Oops, something went wrong.",
+        "My tail is tangled — can you look?"
+      ]
+    },
+    "working": {
+      "zh-CN": [
+        "猫耳雷达全开，正在思考喵…",
+        "正在翻找灵感✦"
+      ],
+      "en": [
+        "Thinking it through…",
+        "Looking for ideas…"
+      ]
+    },
+    "react": {
+      "zh-CN": [
+        "呼噜呼噜～",
+        "喵？戳我干嘛呀"
+      ],
+      "en": [
+        "Purr purr~",
+        "Meow? You poked me."
+      ]
+    },
+    "greet": {
+      "zh-CN": [
+        "欢迎回来喵！✦",
+        "我在这儿守着呢～"
+      ],
+      "en": [
+        "Welcome back!",
+        "I kept watch for you."
+      ]
+    },
+    "greet-morning": {
+      "windows": [
+        {
+          "from": "05:00",
+          "to": "06:30",
+          "zh-CN": [
+            "天还没亮，{time}…再眯一会儿喵",
+            "这么早呀，{time}…我在呢～"
+          ]
+        },
+        {
+          "from": "06:30",
+          "to": "09:00",
+          "zh-CN": [
+            "早饭 {time} 啦，先吃点东西喵！",
+            "{time} 了，记得吃早饭哦～"
+          ]
+        },
+        {
+          "from": "09:00",
+          "to": "11:30",
+          "zh-CN": [
+            "早上好喵，已经 {time} 啦 ✦",
+            "{time} 了，今天也一起加油～"
+          ]
+        }
+      ],
+      "zh-CN": [
+        "早上好喵，已经 {time} 啦 ✦"
+      ]
+    },
+    "greet-noon": {
+      "windows": [
+        {
+          "from": "11:30",
+          "to": "13:30",
+          "zh-CN": [
+            "午饭 {time} 啦，该吃饭了喵！",
+            "{time} 了，先去吃个午饭吧～"
+          ]
+        },
+        {
+          "from": "13:30",
+          "to": "15:00",
+          "zh-CN": [
+            "午休时间，{time}…打个盹喵",
+            "{time} 了，眯一会儿再继续～"
+          ]
+        },
+        {
+          "from": "15:00",
+          "to": "17:00",
+          "zh-CN": [
+            "下午好，{time} 啦，继续加油！",
+            "{time} 了，下午也要打起精神喵～"
+          ]
+        }
+      ],
+      "zh-CN": [
+        "现在 {time}，有什么安排喵？"
+      ]
+    },
+    "greet-evening": {
+      "windows": [
+        {
+          "from": "17:00",
+          "to": "19:30",
+          "zh-CN": [
+            "晚饭 {time} 啦，要好好吃饭喵！",
+            "{time} 了，辛苦一天，吃点好的～"
+          ]
+        },
+        {
+          "from": "19:30",
+          "to": "22:00",
+          "zh-CN": [
+            "晚上好，{time} 啦～",
+            "{time} 了，今天过得怎么样喵？"
+          ]
+        }
+      ],
+      "zh-CN": [
+        "已经 {time} 了，早点休息哦 ✦"
+      ]
+    },
+    "greet-night": {
+      "windows": [
+        {
+          "from": "22:00",
+          "to": "00:00",
+          "zh-CN": [
+            "深夜 {time} 啦…该睡了喵",
+            "{time} 了，别熬夜，早点睡哦 ✦"
+          ]
+        },
+        {
+          "from": "00:00",
+          "to": "05:00",
+          "zh-CN": [
+            "凌晨 {time} 了…再睡一会儿喵",
+            "都 {time} 了，我在这儿陪着你～"
+          ]
+        }
+      ],
+      "zh-CN": [
+        "已经 {time} 了…晚安喵～"
+      ]
+    },
+    "relax": [
+      "摸鱼时间喵～",
+      "先歇一会儿，我在这儿陪着",
+      "伸个懒腰再继续吧"
+    ],
+    "tuckClock": [
+      "现在 {time} 喵",
+      "{time} 了，我还挂在边上",
+      "{time}，别一直不看屏幕边上呀",
+      "偷偷报个时：{time}"
+    ]
+  }
+}

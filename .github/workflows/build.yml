@@ -1,0 +1,103 @@
+name: build-and-release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup pnpm (when pnpm-lock.yaml is present)
+        id: pnpm
+        if: hashFiles('pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Install dependencies (pnpm frozen lockfile)
+        if: steps.pnpm.outcome == 'success'
+        run: pnpm install --frozen-lockfile
+
+      - name: Install dependencies (npm fallback)
+        if: steps.pnpm.outcome != 'success'
+        run: npm install
+
+      - name: Regression tests (no window)
+        run: npm test
+
+      # The settings page test needs a real renderer. It usually works on the Windows
+      # runner, but a headless CI desktop is not something to fail the release over.
+      - name: Settings page test (best effort)
+        continue-on-error: true
+        run: npx electron test/settings-page.js
+
+      - name: Build portable exe and zip
+        run: npx electron-builder --win portable zip
+
+      # Optional: free open-source Authenticode signing via SignPath Foundation.
+      # Activated automatically once SIGNPATH_API_TOKEN and SIGNPATH_ORGANIZATION_ID
+      # are configured in GitHub Actions Secrets (see publish/SIGNING.md).
+      - name: Check SignPath secrets
+        id: signpath_check
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+        run: |
+          if ($env:SIGNPATH_API_TOKEN -and $env:SIGNPATH_ORGANIZATION_ID) {
+            "enabled=true" >> $env:GITHUB_OUTPUT
+          } else {
+            "enabled=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Sign binaries via SignPath Foundation (optional)
+        if: steps.signpath_check.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'jiminai-pet' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ''
+          output-artifact-directory: dist/signed
+          wait-for-completion: true
+
+      - name: Collect release assets & SHA256SUMS
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/release-assets | Out-Null
+          $src = if (Test-Path dist/signed) { 'dist/signed' } else { 'dist' }
+          Copy-Item "$src/*.exe", "$src/*.zip" dist/release-assets/ -ErrorAction SilentlyContinue
+          if (-not (Get-ChildItem dist/release-assets/*.zip -ErrorAction SilentlyContinue)) {
+            Copy-Item "dist/*.zip" dist/release-assets/ -ErrorAction SilentlyContinue
+          }
+          $sums = Get-ChildItem dist/release-assets -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          }
+          [System.IO.File]::WriteAllLines((Join-Path (Resolve-Path dist/release-assets) 'SHA256SUMS.txt'), $sums, (New-Object System.Text.UTF8Encoding($false)))
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build
+          path: dist/release-assets/*
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/release-assets/*
+          generate_release_notes: true

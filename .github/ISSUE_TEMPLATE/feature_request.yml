@@ -1,0 +1,35 @@
+name: 功能建议
+description: 想要新的动作、新的设置项、新的形象包支持
+title: '[feat] '
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        功能建议不等于一定实现：这个项目的取舍标准是「小、稳、不联网、不加权限」。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你想解决什么问题
+      description: 先写场景，再写方案
+      placeholder: 我经常……希望它能……
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你希望它怎么做
+      placeholder: 在设置页加一个……滑杆，范围……
+    validations:
+      required: false
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: 请确认
+      options:
+        - label: 这个功能不需要联网、不上传任何数据
+          required: true
+        - label: 这个功能不需要管理员权限（或说明为什么必须）
+          required: false
+        - label: 我愿意帮忙测试
+          required: false

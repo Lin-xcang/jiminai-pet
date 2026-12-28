@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' file: data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="pet.css">
+  <title>Desktop pet</title>
+</head>
+<body>
+  <div id="stage">
+    <div id="badge" hidden></div>
+    <div id="bubble" hidden></div>
+    <canvas id="pet"></canvas>
+  </div>
+  <script src="engine.js"></script>
+  <script src="pet.js"></script>
+</body>
+</html>
