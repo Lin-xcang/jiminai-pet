@@ -698,8 +698,11 @@
       return
     }
 
-    // Don't interrupt an active drag: agentLive is already recorded and will apply on release.
-    if (state === 'drag') return
+    // Don't interrupt while the pointer button is actively held down: agentLive is already
+    // recorded and will apply immediately on release. Check `dragging` (not `state === 'drag'`)
+    // so releasing the mouse or untucking can always transition straight out of `drag` back into
+    // the live Agent pose instead of deadlocking in `drag`!
+    if (dragging) return
 
     const now = performance.now()
     clearGreetTimer()
@@ -1007,6 +1010,7 @@
   }
 
   function exitDragVisual() {
+    if (dragging) return
     if (!isTucked() && state === 'drag') {
       if (agentLive && (agentLive.phase === 'working' || agentLive.phase === 'attention')) applyAgentState(agentLive)
       else setState(activeMode)
@@ -1083,6 +1087,7 @@
 
   window.addEventListener('contextmenu', event => {
     event.preventDefault()
+    if (dragging) releasePointer(true)
     api.contextMenu()
   })
 

@@ -834,7 +834,34 @@ window.__onState({ state: 'drag', untucked: true })
 runFrames(2)
 const lateUntuckDragIgnoredOk = !drawn.some(src => src && src.endsWith('/drag.webp'))
 
-const stickyDragOk = capturedOnDownOk && buttonsZeroReleaseOk && lostCaptureReleaseOk && mainDragEndOk && lateUntuckDragIgnoredOk
+// (5) Dragging and releasing while an Agent session is active (working OR attention) must
+//     NEVER deadlock in `drag` pose (regression: applyAgentState used to check `state === 'drag'`
+//     instead of `dragging`, silently aborting exitDragVisual & untuck!).
+const sdUp = listeners.get('pointerup')
+window.__onState({ state: 'agent', phase: 'working', pose: 'write', agent: 'Antigravity', showBubble: false })
+runFrames(2)
+sdDown({ button: 0, pointerId: 10, clientX: 90, clientY: 120, screenX: 100, screenY: 100 })
+runFrames(1)
+drawn.length = 0
+sdUp({ button: 0, pointerId: 10, clientX: 140, clientY: 140, screenX: 150, screenY: 120 })
+runFrames(2)
+const dragReleaseAgentWorkingOk = drawn.some(src => src && src.endsWith('/write.webp')) && !drawn.some(src => src && src.endsWith('/drag.webp'))
+
+// Same deadlock check when untucking from edge while Agent is waiting for attention
+window.__onState({ state: 'peek', facing: 'right', variant: 'peek-out' })
+window.__onState({ state: 'agent', phase: 'attention', pose: 'attention', agent: 'Qoder', line: '[Qoder] 需要确认' })
+runFrames(2)
+sdDown({ button: 0, pointerId: 11, clientX: 90, clientY: 120, screenX: 100, screenY: 100 })
+window.__onState({ state: 'drag', untucked: true })
+runFrames(1)
+drawn.length = 0
+sdUp({ button: 0, pointerId: 11, clientX: 140, clientY: 140, screenX: 150, screenY: 120 })
+window.__onState({ state: 'idle', untucked: true })
+runFrames(2)
+const dragUntuckAgentAttentionOk = drawn.some(src => src && src.endsWith('/attention.webp')) && !drawn.some(src => src && src.endsWith('/drag.webp'))
+window.__onState({ state: 'agent', phase: 'idle' })
+
+const stickyDragOk = capturedOnDownOk && buttonsZeroReleaseOk && lostCaptureReleaseOk && mainDragEndOk && lateUntuckDragIgnoredOk && dragReleaseAgentWorkingOk && dragUntuckAgentAttentionOk
 steps.push('sticky-drag')
 
 console.log(JSON.stringify({
@@ -910,6 +937,8 @@ console.log(JSON.stringify({
   lostCaptureReleaseOk,
   mainDragEndOk,
   lateUntuckDragIgnoredOk,
+  dragReleaseAgentWorkingOk,
+  dragUntuckAgentAttentionOk,
   apiCalls,
   morphFrame,
   peekChecks: peekChecks.filter(check => !check.ok),

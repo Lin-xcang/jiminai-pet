@@ -112,7 +112,14 @@ class FakeWindow {
   showInactive() { this.visible = true }
   isVisible() { return true }
   getOpacity() { return 1 }
-  setAlwaysOnTop() {}
+  setAlwaysOnTop(flag, level, relativeLevel) {
+    this.topmostCalls = this.topmostCalls || []
+    this.topmostCalls.push({ flag, level, relativeLevel })
+  }
+  moveTop() { this.moveTopCalls = (this.moveTopCalls || 0) + 1 }
+  isMinimized() { return Boolean(this._minimized) }
+  restore() { this._minimized = false; this.restoreCalls = (this.restoreCalls || 0) + 1 }
+  isFocused() { return Boolean(this._focused) }
   setVisibleOnAllWorkspaces() {}
   setIgnoreMouseEvents(value) { this.ignoreMouse = value }
   isAlwaysOnTop() { return true }
@@ -1042,6 +1049,35 @@ async function runAsyncScenarios() {
     pet.emit('blur')
     ok(lastState() && lastState().state === 'drag-end',
       'sticky-drag: window blur must send drag-end, got ' + JSON.stringify(lastState()))
+  }
+
+  // ------------------------------------------------------------------ 29. screen-saver topmost & Z-order watchdog
+  {
+    const { pet } = boot({ skin: 'gemini', size: 100 })
+    ok(Array.isArray(pet.topmostCalls) && pet.topmostCalls.some(c => c.flag === true && c.level === 'screen-saver' && c.relativeLevel === 1),
+      'topmost: window should use screen-saver level=1, got ' + JSON.stringify(pet.topmostCalls))
+    const watchdog = fake.intervals.find(i => i.ms === 3000)
+    ok(Boolean(watchdog), 'topmost: 3000ms Z-order watchdog interval not scheduled')
+
+    // Recover from Win+D minimization & re-assert moveTop
+    pet._minimized = true
+    const movesBefore = pet.moveTopCalls || 0
+    if (watchdog) watchdog.fn()
+    ok(pet._minimized === false && (pet.restoreCalls || 0) >= 1 && (pet.moveTopCalls || 0) > movesBefore,
+      'topmost: watchdog did not restore minimized pet or moveTop')
+
+    // Opening right-click context menu pauses moveTop briefly so pet doesn't cover its own menu
+    const movesAtMenu = pet.moveTopCalls || 0
+    fake.ipcOn.get('pet:context-menu')({})
+    if (watchdog) watchdog.fn()
+    ok((pet.moveTopCalls || 0) === movesAtMenu,
+      'topmost: watchdog should pause moveTop right after context menu opens')
+
+    // After grace window expires, moveTop resumes cleanly
+    advance(9000)
+    if (watchdog) watchdog.fn()
+    ok((pet.moveTopCalls || 0) > movesAtMenu,
+      'topmost: moveTop did not resume after context menu grace window')
   }
 }
 

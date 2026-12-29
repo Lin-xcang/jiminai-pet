@@ -515,10 +515,53 @@ function agentBridgePort() {
   return clampAgentPort(settings.agentBridgePort, AGENT_BRIDGE_DEFAULT_PORT)
 }
 
+// ---------------------------------------------------------------- always-on-top Z-order guard
+// On Windows 10/11, 'floating' is a lower topmost tier that easily slips behind the taskbar,
+// floating popups, fullscreen exits, or Alt+Tab/Win+D. Using 'screen-saver' + relativeLevel 1
+// plus a focus-safe periodic/event re-assert keeps the pet reliably on top without stealing focus.
+const TOPMOST_LEVEL = 'screen-saver'
+const TOPMOST_GUARD_MS = 3000
+let topmostTimer = null
+let contextMenuGraceUntil = 0
+
+function ensureTopmost(allowMoveTop = true) {
+  if (!win || win.isDestroyed() || quitting) return
+  try {
+    win.setAlwaysOnTop(true, TOPMOST_LEVEL, 1)
+    const settingsFocused = Boolean(
+      settingsWin && !settingsWin.isDestroyed() &&
+      typeof settingsWin.isFocused === 'function' && settingsWin.isFocused()
+    )
+    if (allowMoveTop && !settingsFocused && Date.now() >= contextMenuGraceUntil && typeof win.moveTop === 'function') {
+      win.moveTop()
+    }
+  } catch { /* ignore */ }
+}
+
+function startTopmostWatch() {
+  stopTopmostWatch()
+  topmostTimer = setInterval(() => {
+    if (!win || win.isDestroyed() || quitting) return
+    // Recover cleanly if Win+D / Show Desktop minimized or buried the pet window.
+    if (typeof win.isMinimized === 'function' && win.isMinimized()) {
+      try { win.restore() } catch { /* ignore */ }
+    }
+    ensureTopmost(true)
+  }, TOPMOST_GUARD_MS)
+}
+
+function stopTopmostWatch() {
+  if (topmostTimer) clearInterval(topmostTimer)
+  topmostTimer = null
+}
+
 function dispatchAgentState(ev) {
   if (!ev || !ev.phase) return
   if (agentBridge) agentBridgeState = agentBridge.status()
   if (!win || win.isDestroyed()) return
+  if (ev.phase === 'attention' || ev.phase === 'done' || ev.phase === 'failed') {
+    ensureTopmost(true)
+  }
   const pose = ev.phase === 'working' && settings.agentBridgeToolPoses === false ? 'think' : (ev.pose || ev.phase)
   const showBubble = ev.phase === 'attention' || ev.phase === 'done' || ev.phase === 'failed'
     ? true
@@ -969,6 +1012,7 @@ function applyTuck(side, previous) {
   settings.tucked = side
   saveSettings()
   sendPeekState(side === 'left' ? 'left' : 'right')
+  ensureTopmost(true)
 }
 
 function repositionTuck() {
@@ -999,6 +1043,7 @@ function removeTuck(keepY) {
   // untucked:true is what lets the renderer drop the tuck pose; without it the tuck guard
   // would swallow this 'idle' and the pet could never come back out
   win.webContents.send('pet:state', { state: 'idle', untucked: true })
+  ensureTopmost(true)
 }
 
 // `notify: false` skips the pet:layout message; callers that send pet:skin themselves use
@@ -1075,12 +1120,13 @@ function createWindow() {
       backgroundThrottling: false,
     },
   })
-  win.setAlwaysOnTop(true, 'floating')
-  win.setVisibleOnAllWorkspaces(true)
+  win.setAlwaysOnTop(true, TOPMOST_LEVEL, 1)
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   win.setIgnoreMouseEvents(true, { forward: true })
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'))
   win.once('ready-to-show', () => {
     win.show()
+    ensureTopmost(true)
     console.log('pet: window bounds ' + JSON.stringify(win.getBounds()) + ' size ' + settings.size)
     console.log('pet: visible=' + win.isVisible() + ' opacity=' + win.getOpacity() + ' onTop=' + win.isAlwaysOnTop())
   })
@@ -1105,16 +1151,27 @@ function createWindow() {
       sendPeekState(settings.tucked)
     }
   })
+  win.on('show', () => ensureTopmost(true))
+  win.on('restore', () => ensureTopmost(true))
   win.on('closed', () => {
+    stopTopmostWatch()
     win = null
   })
   win.on('blur', () => {
     if (dragging) endDrag(false)
+    // Re-assert Z-order right after losing focus so Windows doesn't drop us behind
+    // newly activated windows or floating overlays.
+    setTimeout(() => ensureTopmost(true), 80)
   })
 }
 
 function startDrag(point) {
   if (!win) return
+  if (dragging) clearInterval(dragging.timer)
+  contextMenuGraceUntil = 0
+  // Keep mouse events active for the entire drag gesture so a queued ignore-mouse(true)
+  // cannot turn the window click-through mid-drag.
+  win.setIgnoreMouseEvents(false)
   const [x, y] = win.getPosition()
   dragging = {
     offsetX: x - point.x,
@@ -1216,6 +1273,7 @@ function endDrag(clicked) {
   saveSettings()
   if (wasTucked) win.webContents.send('pet:state', { state: 'idle', untucked: true })
   else win.webContents.send('pet:state', { state: 'drag-end', untucked: false })
+  ensureTopmost(true)
 }
 
 function buildTray() {
@@ -1224,7 +1282,7 @@ function buildTray() {
   // destroying and recreating resets the icon back into Windows 11's hidden overflow tray.
   if (!tray || (typeof tray.isDestroyed === 'function' && tray.isDestroyed())) {
     tray = new Tray(fs.existsSync(icon) ? nativeImage.createFromPath(icon) : nativeImage.createEmpty())
-    tray.on('click', () => win && win.showInactive())
+    tray.on('click', () => { if (win) { win.showInactive(); ensureTopmost(true) } })
   }
   const tipQuota = settings.agyQuotaEnabled && agyQuotaState && agyQuotaState.ok && Number.isFinite(agyQuotaState.lowestPercent)
     ? ` · 反重力最低 ${agyQuotaState.lowestPercent}%`
@@ -1238,6 +1296,7 @@ function buildTray() {
       const position = clampPosition({ x, y }, layout.window)
       win.setBounds({ x: position.x, y: position.y, width: layout.window.width, height: layout.window.height })
       win.showInactive()
+      ensureTopmost(true)
       // bringing her back on screen also ends the tuck, otherwise the next resize would
       // immediately snap her against the edge again
       settings.tucked = null
@@ -1331,6 +1390,7 @@ let quitting = false
 function farewellAndQuit() {
   if (quitting) return
   quitting = true
+  stopTopmostWatch()
   stopIdleWatch()
   stopAppWatch()
   stopAgyQuotaWatch()
@@ -1346,6 +1406,7 @@ function farewellAndQuit() {
 }
 
 ipcMain.on('pet:ignore-mouse', (_event, ignore) => {
+  if (dragging && ignore) return
   if (win) win.setIgnoreMouseEvents(Boolean(ignore), { forward: true })
 })
 
@@ -1364,6 +1425,8 @@ ipcMain.on('pet:resize', (_event, delta) => {
 })
 
 ipcMain.on('pet:context-menu', () => {
+  // Pause moveTop briefly so the pet never jumps over its own native right-click menu.
+  contextMenuGraceUntil = Date.now() + 8000
   if (tray) tray.popUpContextMenu()
 })
 
@@ -1393,7 +1456,7 @@ function createSettingsWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'))
-  settingsWin.on('closed', () => { settingsWin = null })
+  settingsWin.on('closed', () => { settingsWin = null; ensureTopmost(true) })
 }
 
 // Everything the settings page needs about one skin: which animations exist, one thumbnail
@@ -1789,7 +1852,10 @@ if (!app.requestSingleInstanceLock()) {
       settingsWin.show()
       settingsWin.focus()
     }
-    if (win && !win.isDestroyed()) win.showInactive()
+    if (win && !win.isDestroyed()) {
+      win.showInactive()
+      ensureTopmost(true)
+    }
   })
   app.whenReady().then(() => {
     readSettings()
@@ -1803,6 +1869,7 @@ if (!app.requestSingleInstanceLock()) {
     if (cleared) console.log('pet: cleared ' + cleared + ' download mark(s) in ' + zoneRoot)
     createWindow()
     buildTray()
+    startTopmostWatch()
     startIdleWatch()
     startAppWatch()
     startAgyQuotaWatch()
@@ -1810,21 +1877,30 @@ if (!app.requestSingleInstanceLock()) {
     // Locking the screen is the strongest "the user is away" signal there is.
     if (powerMonitor && typeof powerMonitor.on === 'function') {
       powerMonitor.on('lock-screen', () => { idleSleeping = true; sendSleep(true) })
-      powerMonitor.on('unlock-screen', () => { idleSleeping = false; sendSleep(false) })
+      powerMonitor.on('unlock-screen', () => { idleSleeping = false; sendSleep(false); ensureTopmost(true) })
+      powerMonitor.on('resume', () => ensureTopmost(true))
+    }
+    if (screen && typeof screen.on === 'function') {
+      screen.on('display-metrics-changed', () => ensureTopmost(true))
+      screen.on('display-added', () => ensureTopmost(true))
+      screen.on('display-removed', () => ensureTopmost(true))
     }
     app.on('activate', () => {
       if (!win) createWindow()
+      else ensureTopmost(true)
     })
   })
 }
 
 app.on('before-quit', () => {
+  stopTopmostWatch()
   stopIdleWatch()
   stopAppWatch()
   stopAgyQuotaWatch()
   stopAgentBridge()
 })
 app.on('will-quit', () => {
+  stopTopmostWatch()
   stopIdleWatch()
   stopAppWatch()
   stopAgyQuotaWatch()
