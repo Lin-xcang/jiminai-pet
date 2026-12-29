@@ -523,16 +523,34 @@ const TOPMOST_LEVEL = 'screen-saver'
 const TOPMOST_GUARD_MS = 3000
 let topmostTimer = null
 let contextMenuGraceUntil = 0
+let settingsActive = false
+
+function isSettingsYielding() {
+  if (!settingsWin || settingsWin.isDestroyed()) {
+    settingsActive = false
+    return false
+  }
+  if (settingsActive) return true
+  return typeof settingsWin.isFocused === 'function' && settingsWin.isFocused()
+}
+
+function yieldTopmostForSettings() {
+  settingsActive = true
+  contextMenuGraceUntil = 0
+  if (!win || win.isDestroyed()) return
+  try { win.setAlwaysOnTop(false) } catch { /* ignore */ }
+}
 
 function ensureTopmost(allowMoveTop = true) {
   if (!win || win.isDestroyed() || quitting) return
+  if (isSettingsYielding()) {
+    try { win.setAlwaysOnTop(false) } catch { /* ignore */ }
+    return
+  }
+  if (Date.now() < contextMenuGraceUntil) return
   try {
     win.setAlwaysOnTop(true, TOPMOST_LEVEL, 1)
-    const settingsFocused = Boolean(
-      settingsWin && !settingsWin.isDestroyed() &&
-      typeof settingsWin.isFocused === 'function' && settingsWin.isFocused()
-    )
-    if (allowMoveTop && !settingsFocused && Date.now() >= contextMenuGraceUntil && typeof win.moveTop === 'function') {
+    if (allowMoveTop && typeof win.moveTop === 'function') {
       win.moveTop()
     }
   } catch { /* ignore */ }
@@ -1438,6 +1456,7 @@ ipcMain.on('pet:query-agy-quota', () => {
 let settingsWin = null
 
 function createSettingsWindow() {
+  yieldTopmostForSettings()
   if (settingsWin) {
     settingsWin.show()
     settingsWin.focus()
@@ -1456,7 +1475,14 @@ function createSettingsWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'))
-  settingsWin.on('closed', () => { settingsWin = null; ensureTopmost(true) })
+  settingsWin.on('show', () => yieldTopmostForSettings())
+  settingsWin.on('focus', () => yieldTopmostForSettings())
+  settingsWin.on('blur', () => {
+    settingsActive = false
+    setTimeout(() => ensureTopmost(true), 60)
+  })
+  settingsWin.on('minimize', () => { settingsActive = false; ensureTopmost(true) })
+  settingsWin.on('closed', () => { settingsWin = null; settingsActive = false; ensureTopmost(true) })
 }
 
 // Everything the settings page needs about one skin: which animations exist, one thumbnail

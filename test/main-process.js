@@ -1078,6 +1078,24 @@ async function runAsyncScenarios() {
     if (watchdog) watchdog.fn()
     ok((pet.moveTopCalls || 0) > movesAtMenu,
       'topmost: moveTop did not resume after context menu grace window')
+
+    // Opening Settings window yields topmost (setAlwaysOnTop(false)) so pet never blocks Settings!
+    trayItem('设置…').click()
+    const settingsWin = fake.windows.find(w => w !== pet)
+    ok(Boolean(settingsWin), 'topmost: settings window was not created')
+    const lastAfterOpen = pet.topmostCalls[pet.topmostCalls.length - 1]
+    ok(lastAfterOpen && lastAfterOpen.flag === false,
+      'topmost: opening Settings must yield topmost (false), got ' + JSON.stringify(lastAfterOpen))
+    // Watchdog tick while Settings is active must NOT steal topmost back over Settings
+    const movesWhileSettings = pet.moveTopCalls || 0
+    if (watchdog) watchdog.fn()
+    ok(pet.topmostCalls[pet.topmostCalls.length - 1].flag === false && (pet.moveTopCalls || 0) === movesWhileSettings,
+      'topmost: watchdog stole topmost while Settings window was open')
+    // Closing Settings immediately restores screen-saver topmost!
+    if (settingsWin) settingsWin.emit('closed')
+    const lastAfterClose = pet.topmostCalls[pet.topmostCalls.length - 1]
+    ok(lastAfterClose && lastAfterClose.flag === true && lastAfterClose.level === 'screen-saver',
+      'topmost: closing Settings did not restore screen-saver topmost, got ' + JSON.stringify(lastAfterClose))
   }
 }
 
