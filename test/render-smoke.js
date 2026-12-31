@@ -889,14 +889,16 @@ window.__onState({ state: 'agent', phase: 'idle' })
 const stickyDragOk = capturedOnDownOk && buttonsZeroReleaseOk && lostCaptureReleaseOk && mainDragEndOk && lateUntuckDragIgnoredOk && dragReleaseAgentWorkingOk && dragUntuckAgentAttentionOk
 steps.push('sticky-drag')
 
-// Multi-monitor tuck clipping: canvas must clip strictly to visibleSpan AND hidden clipped
-// pixels on the neighbor monitor must not start drags or steal clicks.
+// Multi-monitor tuck clipping & OS-level flush offsetX: canvas must clip strictly to
+// visibleSpan, shift pet hit-testing with offsetX so empty transparent space stays click-through,
+// and never start drags outside visible bounds.
 clipRects.length = 0
-window.__onState({ state: 'peek', facing: 'left', variant: 'peek-out', visibleSpan: [98, 220] })
+window.__onState({ state: 'peek', facing: 'left', variant: 'peek-out', offsetX: -98, visibleSpan: [0, 220] })
 runFrames(2)
-const tuckClipCanvasOk = clipRects.some(r => r[0] === 98 && r[2] === 122)
+const tuckClipCanvasOk = clipRects.some(r => r[0] === 0 && r[2] === 220)
 const prevDragEndBeforeHidden = apiCalls.dragEnd
-sdDown({ button: 0, pointerId: 20, clientX: 60, clientY: 120, screenX: 60, screenY: 120 })
+// With pet.x=40, pet.width=100, offsetX=-98 -> visible pet right edge is 40-98+100 = 42, so x=120 must be click-through!
+sdDown({ button: 0, pointerId: 20, clientX: 120, clientY: 120, screenX: 120, screenY: 120 })
 const tuckHiddenNoClickOk = !capturedPointers.has(20) && apiCalls.dragEnd === prevDragEndBeforeHidden
 window.__onState({ state: 'idle', untucked: true })
 runFrames(1)

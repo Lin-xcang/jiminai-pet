@@ -301,14 +301,16 @@ const trayItem = label => fake.trays[fake.trays.length - 1].menu.template.find(i
   fake.cursor = { x: -50, y: 300 }; tick()   // drag far past the left edge
   ok(pet.bounds.x === -70, 'tuck: the window should follow the cursor, got x=' + pet.bounds.x)
   dragEnd()
-  // reveal 0.75 scaled by reference/frame.width = 500/630 -> 75 of the 126px pet
-  ok(pet.bounds.x === -98, 'tuck: tucked x should be -98, got ' + pet.bounds.x)
+  // OS-level flush tuck: window stays 100% inside the monitor (`x = 0`, zero negative bleed),
+  // while renderer receives `offsetX = -98` to shift the 126px pet so 75px peeks out.
+  ok(pet.bounds.x === 0, 'tuck: tucked window x should stay flush at 0, got ' + pet.bounds.x)
   ok(pet.bounds.width === 220, 'tuck: tucked window width changed to ' + pet.bounds.width)
   const state = lastState()
   ok(state && state.state === 'peek' && state.facing === 'left', 'tuck: last state is ' + JSON.stringify(state))
   ok(state && state.variant === 'peek-out', 'tuck: reveal 0.75 should use peek-out, got ' + (state && state.variant))
-  ok(state && Array.isArray(state.visibleSpan) && state.visibleSpan[0] === 98 && state.visibleSpan[1] === 220,
-    'tuck: visibleSpan should be [98,220] for left tuck, got ' + JSON.stringify(state && state.visibleSpan))
+  ok(state && state.offsetX === -98, 'tuck: offsetX should be -98 for left tuck at 75%, got ' + (state && state.offsetX))
+  ok(state && Array.isArray(state.visibleSpan) && state.visibleSpan[0] === 0 && state.visibleSpan[1] === 220,
+    'tuck: visibleSpan should be [0,220] for flush left tuck, got ' + JSON.stringify(state && state.visibleSpan))
   const stored = readSettings(userData)
   ok(stored.tucked === 'left', 'tuck: tucked flag not persisted, got ' + JSON.stringify(stored.tucked))
   ok(stored.prevX === 100 && stored.prevY === 300, 'tuck: pre-tuck position not remembered: ' + stored.prevX + ',' + stored.prevY)
@@ -321,7 +323,7 @@ const trayItem = label => fake.trays[fake.trays.length - 1].menu.template.find(i
   dragStart({ x: -60, y: 300 })
   fake.cursor = { x: -20, y: 310 }; tick()
   dragEnd()
-  ok(pet.bounds.x === -98, 'untuck: setup failed, x=' + pet.bounds.x)
+  ok(pet.bounds.x === 0 && readSettings(userData).tucked === 'left', 'untuck: setup failed, x=' + pet.bounds.x)
   fake.sent.length = 0
   dragStart({ x: 10, y: 300 })   // press without moving
   dragEnd()
@@ -1135,12 +1137,13 @@ async function runAsyncScenarios() {
       'topmost: closing Settings did not keep screen-saver topmost, got ' + JSON.stringify(lastAfterClose))
   }
 
-  // ------------------------------------------------------------------ 30. dual-monitor interior seam tuck
-  // Left edge of right monitor (x=1920) at 50% deep reveal: window center falls onto monitor 1
-  // (<1920), so displayForTucked MUST stay anchored on monitor 2, compute exact visibleSpan
-  // starting at seam (1920 - bounds.x > 0), and keep the pet pinned on monitor 2 across resize.
+  // ------------------------------------------------------------------ 30. dual-monitor interior seam tuck (OS-level zero-bleed)
+  // Tucking against an interior multi-monitor seam (left edge of Monitor 2 at x=1920 OR right
+  // edge of Monitor 1 at x=1920) at BOTH 75% and 50% MUST keep the BrowserWindow 100% inside
+  // the host monitor (ZERO pixels crossing the seam, immune to mixed-DPI stretching!), while
+  // passing exact negative/positive `offsetX` to the renderer.
   {
-    const { pet } = boot({ skin: 'gemini', size: 100, tuckVisible: 0.5, x: 2050, y: 300, tucked: null })
+    const { pet } = boot({ skin: 'gemini', size: 100, tuckVisible: 0.75, x: 2050, y: 300, tucked: null })
     fake.displays = [
       { x: 0, y: 0, width: 1920, height: 1040 },
       { x: 1920, y: 0, width: 1920, height: 1040 },
@@ -1152,16 +1155,36 @@ async function runAsyncScenarios() {
     tick()
     fake.sent.length = 0
     dragEnd()
-    const peekMsg = [...fake.sent].reverse().find(m => m.channel === 'pet:state' && m.payload && m.payload.state === 'peek')
-    ok(Boolean(peekMsg && peekMsg.payload.facing === 'left'), 'dual-monitor: should tuck on left edge of Monitor 2')
-    const boundsAfter = pet.getBounds()
-    const expectedMinX = 1920 - boundsAfter.x
-    ok(expectedMinX > 0 && peekMsg && Array.isArray(peekMsg.payload.visibleSpan) &&
-      peekMsg.payload.visibleSpan[0] === expectedMinX && peekMsg.payload.visibleSpan[1] === boundsAfter.width,
-      'dual-monitor: visibleSpan must clip Monitor 1 bleed [' + expectedMinX + ',' + boundsAfter.width + '], got ' + JSON.stringify(peekMsg && peekMsg.payload.visibleSpan))
-    // Resizing while tucked deeply at 50% must stay pinned on Monitor 2 (never jump to x < 0 on Monitor 1!)
+    const peek75 = [...fake.sent].reverse().find(m => m.channel === 'pet:state' && m.payload && m.payload.state === 'peek')
+    ok(Boolean(peek75 && peek75.payload.facing === 'left'), 'dual-monitor: should tuck on left edge of Monitor 2')
+    const bounds75 = pet.getBounds()
+    ok(bounds75.x === 1920 && bounds75.x + bounds75.width <= 3840,
+      'dual-monitor: left tuck on Monitor 2 must NOT cross onto Monitor 1 (want x=1920), got ' + JSON.stringify(bounds75))
+    ok(peek75 && peek75.payload.offsetX === -98,
+      'dual-monitor: 75% left tuck must send offsetX=-98, got ' + JSON.stringify(peek75 && peek75.payload))
+    // Switch to 50% reveal -> window STILL stays strictly at x=1920 (0px on Monitor 1!), only offsetX deepens to -123
+    fake.sent.length = 0
+    trayItem('贴边露出').submenu.find(i => i.label === '50%').click()
+    const peek50 = [...fake.sent].reverse().find(m => m.channel === 'pet:state' && m.payload && m.payload.state === 'peek')
+    ok(pet.getBounds().x === 1920 && peek50 && peek50.payload.offsetX === -123,
+      'dual-monitor: 50% left tuck must stay at x=1920 with offsetX=-123, got x=' + pet.getBounds().x + ' payload=' + JSON.stringify(peek50 && peek50.payload))
+    // Resizing while tucked deeply at 50% must stay strictly flush at x=1920 on Monitor 2!
     fake.ipcOn.get('pet:resize')({}, 10)
-    ok(pet.getBounds().x > 1700, 'dual-monitor: resize jumped pet onto Monitor 1: x=' + pet.getBounds().x)
+    ok(pet.getBounds().x === 1920, 'dual-monitor: resize moved pet off Monitor 2 seam: x=' + pet.getBounds().x)
+    // Also verify RIGHT edge of Monitor 1 (interior seam at x=1920): right edge of window <= 1920!
+    fake.ipcOn.get('pet:resize')({}, -10)
+    trayItem('取消贴边').click()
+    pet.setPosition(1680, 300)
+    fake.cursor = { x: 1750, y: 360 }
+    dragStart({ x: 1750, y: 360 })
+    fake.cursor = { x: 1850, y: 360 }
+    tick()
+    fake.sent.length = 0
+    dragEnd()
+    const peekRight = [...fake.sent].reverse().find(m => m.channel === 'pet:state' && m.payload && m.payload.state === 'peek')
+    const boundsRight = pet.getBounds()
+    ok(Boolean(peekRight && peekRight.payload.facing === 'right') && boundsRight.x + boundsRight.width === 1920 && peekRight.payload.offsetX > 0,
+      'dual-monitor: right tuck on Monitor 1 must stay flush at x+w=1920 with positive offsetX, got bounds=' + JSON.stringify(boundsRight) + ' payload=' + JSON.stringify(peekRight && peekRight.payload))
   }
 
   // ------------------------------------------------------------------ 31. click-to-jump IPC (`agent:focus`) + tucked click preserves tuck during alert

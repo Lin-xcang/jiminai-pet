@@ -902,6 +902,17 @@ function visibleWindowSpan(side, explicitArea) {
   return [Math.round(minX), Math.round(maxX)]
 }
 
+function tuckOffsetXFor(side, explicitArea) {
+  if (!win || !skin) return 0
+  const targetSide = side || settings.tucked
+  if (!targetSide) return 0
+  const layout = layoutFor(skin, settings.size)
+  const bounds = win.getBounds()
+  const area = explicitArea || displayForTucked(bounds, targetSide).workArea
+  const target = geometry.tuckedWindowPosition(area, layout, targetSide, bounds.y, tuckGeometryRatio())
+  return Number(target.petOffsetX) || 0
+}
+
 function sendPeekState(side, ratio, explicitArea) {
   if (!win) return
   win.webContents.send('pet:state', {
@@ -909,6 +920,7 @@ function sendPeekState(side, ratio, explicitArea) {
     facing: side,
     variant: pickPeekVariant(side, ratio),
     ratio: tuckRatio(),
+    offsetX: tuckOffsetXFor(side, explicitArea),
     visibleSpan: visibleWindowSpan(side, explicitArea),
   })
 }
@@ -1252,11 +1264,11 @@ function clampPosition(position, windowSize) {
   return geometry.clamp(position, windowSize, displayFor(position, windowSize).workArea)
 }
 
-function applyTuck(side, previous) {
+function applyTuck(side, previous, explicitArea) {
   if (!win || !skin) return
   const layout = layoutFor(skin, settings.size)
   const bounds = win.getBounds()
-  const area = (settings.tucked === side ? displayForTucked(bounds, side) : displayFor(bounds, layout.window)).workArea
+  const area = explicitArea || (settings.tucked === side ? displayForTucked(bounds, side) : displayFor(bounds, layout.window)).workArea
   const [x, y] = win.getPosition()
   // Only record pre-tuck desktop coordinates when entering tuck from the desktop; adjusting
   // vertical position along the edge should not overwrite the remembered desktop prevX.
@@ -1316,9 +1328,10 @@ function applySize(notify) {
   const layout = layoutFor(skin, settings.size)
   const current = win.getBounds()
   let target
+  let tuckedArea = null
   if (settings.tucked) {
-    const area = displayForTucked(current, settings.tucked).workArea
-    target = geometry.tuckedWindowPosition(area, layout, settings.tucked, current.y, tuckGeometryRatio())
+    tuckedArea = displayForTucked(current, settings.tucked).workArea
+    target = geometry.tuckedWindowPosition(tuckedArea, layout, settings.tucked, current.y, tuckGeometryRatio())
   } else {
     target = { ...clampPosition({ x: current.x, y: current.y }, layout.window), tucked: null }
   }
@@ -1328,7 +1341,7 @@ function applySize(notify) {
   saveSettings()
   if (notify !== false) {
     win.webContents.send('pet:layout', { layout, frame: skin.frame, size: settings.size })
-    if (settings.tucked) sendPeekState(settings.tucked)
+    if (settings.tucked) sendPeekState(settings.tucked, undefined, tuckedArea)
   }
 }
 
@@ -1441,6 +1454,7 @@ function startDrag(point) {
     offsetY: y - point.y,
     startX: x,
     startY: y,
+    tuckOffsetX: settings.tucked ? tuckOffsetXFor(settings.tucked) : 0,
     last: screen.getCursorScreenPoint(),
     moved: false,
     untuckedDuringDrag: false,
@@ -1480,6 +1494,13 @@ function tickDrag() {
       const dist = Math.abs(nextX - dragging.startX) + Math.abs(nextY - dragging.startY)
       if (dist >= 5) {
         dragging.untuckedDuringDrag = true
+        // Compensate the renderer's tuckOffsetX returning to 0 so the pet slides smoothly
+        // out from under the cursor with zero horizontal jump.
+        if (dragging.tuckOffsetX) {
+          dragging.offsetX += dragging.tuckOffsetX
+          dragging.tuckOffsetX = 0
+          win.setPosition(Math.round(point.x + dragging.offsetX), Math.round(point.y + dragging.offsetY))
+        }
         win.webContents.send('pet:state', { state: 'drag', untucked: true })
       }
     }
@@ -1500,6 +1521,7 @@ function endDrag(clicked) {
   if (!dragging) return
   clearInterval(dragging.timer)
   const moved = dragging.moved
+  const pendingTuckOffsetX = dragging.tuckOffsetX || 0
   const origin = Number.isFinite(dragging.startX) ? { x: dragging.startX, y: dragging.startY } : null
   dragging = null
   if (!win) return
@@ -1517,14 +1539,15 @@ function endDrag(clicked) {
     return
   }
   const [x, y] = win.getPosition()
+  const effectiveX = x + pendingTuckOffsetX
   const layout = layoutFor(skin, settings.size)
-  const area = displayFor({ x, y }, layout.window).workArea
-  const side = geometry.shouldTuck(area, layout, { x, y })
+  const area = displayFor({ x: effectiveX, y }, layout.window).workArea
+  const side = geometry.shouldTuck(area, layout, { x: effectiveX, y })
   if (side) {
-    applyTuck(side, origin)
+    applyTuck(side, origin, area)
     return
   }
-  const position = clampPosition({ x, y }, layout.window)
+  const position = clampPosition({ x: effectiveX, y }, layout.window)
   if (position.x !== x || position.y !== y) win.setPosition(position.x, position.y)
   // Dragging the pet out of the edge ends the tuck — and the renderer has to be told, or its
   // tuck guard keeps swallowing the plain 'idle' it sends on pointer-up and the pet stays

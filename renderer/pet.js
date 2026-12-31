@@ -63,6 +63,7 @@
   let tuckedFacing = null
   let tuckedVariant = 'peek'
   let tuckVisibleSpan = null
+  let tuckOffsetX = 0
   let morph = null
   let look = { brightness: 1, saturation: 1 }
   let artSignature = ''
@@ -358,6 +359,12 @@
     return found ? found.slice(0, found.length - suffix.length) : null
   }
 
+  function activePetRect() {
+    const pet = layout.pet
+    const dx = isTucked() && Number.isFinite(tuckOffsetX) ? tuckOffsetX : 0
+    return { x: pet.x + dx, y: pet.y, width: pet.width, height: pet.height }
+  }
+
   function showBubble(text, ms, owner, jumpTarget) {
     if (!text) return
     const clickable = Boolean(jumpTarget && jumpTarget.label)
@@ -377,7 +384,7 @@
     bubble.hidden = false
     bubbleUntil = Date.now() + (ms || 3600)
     bubbleOwner = owner || ''
-    const pet = layout.pet
+    const pet = activePetRect()
     // When tucked, constrain the bubble strictly to the on-screen window strip so screen edges
     // never clip half of the text (e.g. middle-click quota results or edge clock).
     const hasSpan = isTucked() && Array.isArray(tuckVisibleSpan) && tuckVisibleSpan.length === 2 && (tuckVisibleSpan[1] - tuckVisibleSpan[0] >= 60)
@@ -392,7 +399,11 @@
     const half = width / 2
     const lowest = visMin + half + 2
     const highest = Math.max(lowest, visMax - half - 2)
-    const desiredCenter = hasSpan ? (visMin + visMax) / 2 : (pet.x + pet.width / 2)
+    const visPetLeft = Math.max(visMin, pet.x)
+    const visPetRight = Math.min(visMax, pet.x + pet.width)
+    const desiredCenter = isTucked()
+      ? (visPetRight > visPetLeft ? (visPetLeft + visPetRight) / 2 : (visMin + visMax) / 2)
+      : (pet.x + pet.width / 2)
     const center = Math.min(Math.max(desiredCenter, lowest), highest)
     bubble.style.left = Math.round(center) + 'px'
     // Align bottom of multi-line bubbles just above the pet's ears instead of overlapping them.
@@ -404,21 +415,24 @@
     badge.textContent = text
     badge.hidden = false
     badgeUntil = Date.now() + (ms || 4000)
+    const pet = activePetRect()
     let left
     let top
     if (skin.badge) {
-      const scale = layout.pet.width / skin.frame.width
-      left = Math.round(layout.pet.x + skin.badge[0] * scale)
-      top = Math.round(layout.pet.y + skin.badge[1] * scale)
+      const scale = pet.width / skin.frame.width
+      left = Math.round(pet.x + skin.badge[0] * scale)
+      top = Math.round(pet.y + skin.badge[1] * scale)
     } else {
       // a skin without anchors.badge still has to put the marker on the pet, not in the
       // transparent margin at the window origin
-      left = Math.round(layout.pet.x + layout.pet.width - 22)
-      top = Math.round(layout.pet.y + 8)
+      left = Math.round(pet.x + pet.width - 22)
+      top = Math.round(pet.y + 8)
     }
-    if (isTucked() && Array.isArray(tuckVisibleSpan) && tuckVisibleSpan.length === 2) {
-      const minLeft = tuckVisibleSpan[0] + 4
-      const maxLeft = Math.max(minLeft, tuckVisibleSpan[1] - 24)
+    if (isTucked()) {
+      const visMin = Array.isArray(tuckVisibleSpan) && tuckVisibleSpan.length === 2 ? tuckVisibleSpan[0] : 0
+      const visMax = Array.isArray(tuckVisibleSpan) && tuckVisibleSpan.length === 2 ? tuckVisibleSpan[1] : layout.window.width
+      const minLeft = visMin + 4
+      const maxLeft = Math.max(minLeft, visMax - 24)
       left = Math.min(Math.max(left, minLeft), maxLeft)
     }
     badge.style.left = left + 'px'
@@ -523,6 +537,7 @@
     if (notes.untucked) {
       tuckedFacing = null
       tuckVisibleSpan = null
+      tuckOffsetX = 0
       clearTuckClock()
       // If an Agent session is actively running/waiting for confirmation while we untuck,
       // step straight into that live Agent pose instead of dropping to idle.
@@ -643,6 +658,9 @@
         : null
       tuckedFacing = right ? 'right' : 'left'
       tuckedVariant = variant
+      if (options && Number.isFinite(Number(options.offsetX))) {
+        tuckOffsetX = Math.round(Number(options.offsetX))
+      }
       if (options && Array.isArray(options.visibleSpan) && options.visibleSpan.length === 2) {
         tuckVisibleSpan = options.visibleSpan
       }
@@ -959,7 +977,7 @@
     if (!item.ready) return false
     if (!item.image) return true // broken file: don't spin forever
     const { frame, file, image, isFallback } = item
-    const pet = layout.pet
+    const pet = activePetRect()
     if (!drewOnce && !isFallback) { drewOnce = true; console.log('pet first draw: ' + file + ' ' + image.naturalWidth + 'x' + image.naturalHeight) }
     const pivot = motion.origin === 'top' ? pet.y : pet.y + pet.height
     context.save()
@@ -1067,7 +1085,7 @@
 
   function paintOverlay(overlay, elapsed, alpha) {
     if (!overlay || !skin || !skin.frame || !layout || !layout.pet) return
-    const pet = layout.pet
+    const pet = activePetRect()
     const scaleX = pet.width / (skin.frame.width || 1)
     const scaleY = pet.height / (skin.frame.height || 1)
     const cx = pet.x + overlay.x * scaleX
@@ -1125,6 +1143,7 @@
       : -1
     const key = [skin.id, loadGeneration, frame.file, frame.crop && frame.crop.x, frame.crop && frame.crop.y, motion.dx, motion.dy, motion.rotate, motion.scaleY, ratio,
       morph ? morph.to : '', morph ? Math.round(morphT * 24) : 0,
+      isTucked() ? tuckOffsetX : 0,
       clipSpan ? clipSpan[0] + ':' + clipSpan[1] : '',
       overlay ? overlay.type + ':' + overlayStep : ''].join('|')
     if (key !== lastFrameKey) {
@@ -1206,9 +1225,12 @@
 
   function insidePet(point) {
     if (!layout) return false
-    const pet = layout.pet
-    if (isTucked() && Array.isArray(tuckVisibleSpan) && tuckVisibleSpan.length === 2) {
-      if (point.x < tuckVisibleSpan[0] || point.x > tuckVisibleSpan[1]) return false
+    const pet = activePetRect()
+    if (isTucked()) {
+      if (point.x < 0 || point.x > layout.window.width) return false
+      if (Array.isArray(tuckVisibleSpan) && tuckVisibleSpan.length === 2) {
+        if (point.x < tuckVisibleSpan[0] || point.x > tuckVisibleSpan[1]) return false
+      }
     }
     return point.x >= pet.x - 6 && point.x <= pet.x + pet.width + 6 && point.y >= pet.y - 6 && point.y <= pet.y + pet.height + 6
   }
@@ -1435,6 +1457,7 @@
       // tuck when the frame geometry changes, so never restore a stale peeking pose
       tuckedFacing = null
       tuckVisibleSpan = null
+      tuckOffsetX = 0
     }
     if (payload.announce !== false) {
       setState('greet')        // a real change of look says hello again, like the first launch
@@ -1547,6 +1570,7 @@
       if (payload.untucked) {
         tuckedFacing = null
         tuckVisibleSpan = null
+        tuckOffsetX = 0
         clearTuckClock()
       }
       exitDragVisual()
