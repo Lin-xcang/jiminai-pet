@@ -10,20 +10,21 @@
 一个跑在 Windows 桌面上的**透明置顶桌宠**：会待机、会工作、会摸鱼打盹，会贴着屏幕边缘偷看，
 也可以换成你自己的形象包。免费、开源、不联网。
 
-> **非官方同人作品**，与 Google LLC 无关；「Gemini」是 Google LLC 的商标。
-> 内置形象是社区流行的「Gemini 娘」同人设定的再创作，授权见 [许可与署名](#许可与署名)。
+> **非官方同人作品**，与 Google LLC、OpenAI, Inc. 无关；「Gemini」「ChatGPT / GPT」是各自权利人的商标。
+> 内置形象包含社区同人「基米奈（Gemini 娘）」与「白龙娘（群星 Astra / GPT 娘同人设定）」的再创作，授权见 [许可与署名](#许可与署名)。
 
-## 她长这样
+## 她们长这样
 
 ![showcase](screenshots/showcase.png)
 
-两套形象（Q 版 / 标准比例）共 34 个动作，随时就地切换；动作分组、台词、每个状态用哪张立绘都能改。
+内置 **4 套完整形象**：`基米奈（Q版）`、`基米奈（标准版）`、`白龙娘（Q版）`、`白龙娘（标准版）`，随时就地热缓存切换；
+各自独立记忆大小、动作分组、日常与 Agent 联动台词，每个状态用哪张立绘都能改。
 
 ## 功能
 
 - **透明置顶窗口**：只占宠物那一小块，其余区域鼠标可以点穿；按住拖动、滚滚轮改大小。
-- **贴边**：拖到屏幕左/右边缘自动收起，露出比例 50–75% 可调；两级贴边图（探得多 / 收得紧），
-  跨过分界有下沉 + 微缩 + 淡入的过渡。**贴边期间只画贴边立绘**，不会把整身像塞进窄窗口；
+- **贴边与多屏防漏边**：拖到屏幕左/右边缘自动收起，露出比例 50–75% 可调；两级贴边图（探得多 / 收得紧），
+  跨过分界有下沉 + 微缩 + 淡入的过渡。**贴边期间只画贴边立绘**，并在多显示器内侧接缝处按宿主屏精确裁剪画布与点击区，绝不漏边串屏；
   贴边时不会被「跟随前台程序」自动切成工作中/放松，也不会因保存设置而换脸（贴边高优先级）。
 - **三档模式**：待机 / 工作中 / 放松，各有独立的动作池和节奏。
 - **轮换节奏可调**：待机、工作中、放松三个间隔 + 动作停留，都是设置页滑杆（见下表），保存即生效。
@@ -32,7 +33,7 @@
 - **反重力额度监控**（可选，默认关闭）：对接官方命令行工具 **Antigravity CLI（`agy`）**，通过 `agy usage --json`
   定时读取各模型组剩余配额与重置倒计时（**0 token 消耗**），带设置页彩色进度条、托盘子菜单、低额度气泡提醒，
   并内置**代理防漏护盾**（自动跟随 Antigravity 代理 / Windows 系统代理 + 端口探活防裸连，保护账号安全）。
-- **Agent 状态实时联动**（可选，默认关闭）：仅在开启后监听本机回环 `127.0.0.1:27182`（绝不暴露局域网），通过官方 Lifecycle Hooks 实时同步 **Antigravity / Qoder（含 Qoder CN）/ DeepSeek Harness（词元工坊）/ Claude Code / Cursor / Gemini CLI / Codex** 及任意自定义脚本的状态——自动切换思考、读文件、改代码、搜索、跑命令、派子任务、需要确认（`?` 角标）、完成（`!` 角标）与失败，贴边时也只弹气泡提醒不破贴边，并内置设置页一键接入/卸载与自动备份。
+- **Agent 状态实时联动**（可选，默认关闭）：仅在开启后监听本机回环 `127.0.0.1:27182`（绝不暴露局域网），通过官方 Lifecycle Hooks 实时同步 **Antigravity / Qoder（含 Qoder CN）/ DeepSeek Harness（词元工坊）/ Claude Code / Cursor / Gemini CLI / Codex** 及任意自定义脚本的状态——自动切换思考、读文件、改代码、搜索、跑命令、派子任务、需要确认（`?` 角标）、完成（`!` 角标）与失败（准确识别超时/报错终止）；收到提醒时**点击立绘或气泡可一键跳回对应 Agent 窗口**（贴边状态下也能直接跳转不先取消贴边），联动台词按角色独立自定义，并内置设置页一键接入/卸载与自动备份。
 - **动作分组**：每种模式勾选哪些动作参与轮换，带缩略图；点一下选中，长按放大预览并播放。
 - **台词与立绘**：每个状态的台词（含按时段的问候台词、`{time}` 占位符）、每句指定用哪张立绘。
 - **贴边报时**：贴边时按 1–60 分钟用气泡报一次时间，台词可自定义。
@@ -78,8 +79,8 @@ npm run dist:zip     # 打包：dist/ 下的 zip
 
 | 分组 | 能改什么 | 默认 |
 | --- | --- | --- |
-| 形象 | 两套形象切换（就地换图，不重载页面） | Q 版 |
-| 显示与贴边 | 各形象独立大小（Q 版 / 标准版分开记忆）、亮度、饱和度、贴边露出比例 | 100%、75% |
+| 形象 | 四套形象切换（基米奈 Q版/标准版 + 白龙娘 Q版/标准版，热缓存零闪烁） | 基米奈（Q版） |
+| 显示与贴边 | 各形象独立大小（4 套形象分开记忆）、亮度、饱和度、贴边露出比例 | 100%、75% |
 | 贴边行为 | 贴边高优先级（贴边时不播动作）、贴边报时 + 间隔 | 开、关、15 分钟 |
 | 模式 | 待机 / 工作中 / 放松 | 待机 |
 | **轮换节奏** | **待机 5–180 秒、工作中 2–60 秒、放松 4–120 秒、动作停留 1–10 秒、时间问候间隔 0–180 分钟 + 全模式问候开关** | **30 / 6 / 15 / 4.5 秒、30 分、开** |
@@ -209,14 +210,13 @@ npx electron test/settings-page.js   # 设置页（真渲染器）
 
 - **程序代码**（`main.js`、`preload.js`、`lib/`、`renderer/`、`assets/`、`test/`、`docs/`）：**MIT**，见 [LICENSE](LICENSE)。
 - **形象素材**（`skins/`）：**CC BY-NC-SA 4.0**（署名、非商业、相同方式共享），见 [LICENSE-skin](LICENSE-skin)。
-  - 形象设定：参考社区流行的「Gemini 娘」设定（猫耳、异色瞳、四芒星发饰）；
-  - 立绘素材：CrossPet / lokicorvus，<https://github.com/lokicorvus/crosspet/tree/main/characters/gemini>；
-  - 参考发布页（仅溯源）：<https://genderswapai.com/zh-CN/ai-gijinka/gemini>；
-  - 本项目的改动：裁切/缩放/配色/透明通道清理，部分立绘用 AI 辅助重绘，帧切分与 `skin.json` 封装。
+  - **基米奈（`gemini/`、`gemini-standard/`）**：形象设定参考社区「Gemini 娘」（猫耳、异色瞳、四芒星发饰）；立绘素材来自 CrossPet / lokicorvus（<https://github.com/lokicorvus/crosspet/tree/main/characters/gemini>）；参考发布页（仅溯源）：<https://genderswapai.com/zh-CN/ai-gijinka/gemini>；
+  - **白龙娘（`white-dragon/`、`white-dragon-standard/`）**：形象设定参考 B 站创作者 **ZipZipPipe** 的「白龙娘 / GPT 娘」同人设定；Q 版立绘素材来自 CrossPet / lokicorvus（<https://github.com/lokicorvus/crosspet/tree/main/characters/gpt>）；标准版立绘由本项目参考原设使用 AI 图像模型全套高定重绘并经绿幕抠图、去边与画框对齐；参考发布页（仅溯源）：<https://genderswapai.com/zh-CN/ai-gijinka/gpt>；
+  - 本项目的改动：裁切/缩放/配色/透明通道清理与双级贴边适配，部分立绘用 AI 辅助重绘，帧切分、角色台词与 `skin.json` 封装。
 - 第三方组件与完整署名见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
-**非官方声明**：本项目是非官方同人作品，与 Google LLC、CrossPet 作者均无隶属或背书关系。
-「Gemini」等名称是各自权利人的商标，本项目仅在说明性文字中指代对应产品。
+**非官方声明**：本项目是非官方同人作品，与 Google LLC、OpenAI, Inc.、ZipZipPipe、CrossPet 作者均无隶属或背书关系。
+「Gemini」「ChatGPT / GPT」等名称是各自权利人的商标，本项目仅在说明性文字中指代对应产品。
 
 **权利人下架**：如果你是素材原作者且认为这里的用法不妥，请按
 [.github/ISSUE_TEMPLATE/takedown-request.yml](.github/ISSUE_TEMPLATE/takedown-request.yml) 提 Issue，
@@ -225,23 +225,25 @@ npx electron test/settings-page.js   # 设置页（真渲染器）
 ## English
 
 A free, open-source, **unofficial fan-made** desktop pet for Windows 10/11, built with Electron 33.
-Transparent always-on-top window, drag & edge-tuck, independent per-skin sizing with zero-flash cached
-skin switching, three rotation modes (idle / working / relax) with user-adjustable intervals, per-state
-lines and sprite mapping, action pools, compact 4-tab settings UI, and optional integrations: idle nap,
-foreground-app follow-up, an opt-in Antigravity CLI (`agy usage --json`) quota monitor with proxy
-auto-detection & anti-leak guard, and an opt-in loopback-only (`127.0.0.1`) Agent lifecycle hook bridge
-supporting Antigravity, Qoder / Qoder CN, DeepSeek Harness (`dsh`), Claude Code, Cursor, Gemini CLI,
-Codex, and any custom script. Strictly offline and zero listening ports by default.
+Ships 4 complete skins — Jiminai (chibi & standard) and White Dragon / Astra (chibi & standard) — with
+transparent always-on-top window, drag & multi-monitor-safe edge-tuck, independent per-skin sizing and
+per-character customizable lines with zero-flash cached skin switching, three rotation modes
+(idle / working / relax) with user-adjustable intervals, action pools, compact 4-tab settings UI, and
+optional integrations: idle nap, foreground-app follow-up, an opt-in Antigravity CLI (`agy usage --json`)
+quota monitor with proxy auto-detection & anti-leak guard, and an opt-in loopback-only (`127.0.0.1`)
+Agent lifecycle hook bridge supporting Antigravity, Qoder / Qoder CN, DeepSeek Harness (`dsh`),
+Claude Code, Cursor, Gemini CLI, Codex, and any custom script (with click-to-jump back to the
+originating Agent window). Strictly offline and zero listening ports by default.
 
 - Code: MIT. Artwork inside `skins/`: CC BY-NC-SA 4.0 (attribution, non-commercial, share-alike).
-- Not affiliated with Google LLC. "Gemini" is a trademark of Google LLC; the character is a fan re-creation
-  of the community "Gemini-chan" design.
+- Not affiliated with Google LLC or OpenAI, Inc. "Gemini" and "GPT / ChatGPT" are trademarks of their
+  respective owners; the characters are unofficial fan re-creations.
 - Download the portable `.exe` or the `.zip` from Releases. Windows SmartScreen will warn because the
   binary is unsigned — build from source if you prefer.
 
 ## 致谢
 
 - [CrossPet](https://github.com/lokicorvus/crosspet)（lokicorvus）提供的同人立绘与许可模板；
-- 社区流行的「Gemini 娘」设定（猫耳、异色瞳、四芒星发饰）与相关创作者；
+- B 站创作者 **ZipZipPipe** 的白龙娘原设灵感，以及社区「Gemini 娘」与相关同人创作者；
 - [Electron](https://www.electronjs.org/) 与 [electron-builder](https://www.electron.build/)；
 - 以及把这只桌宠一轮轮打磨出来的每一次反馈。

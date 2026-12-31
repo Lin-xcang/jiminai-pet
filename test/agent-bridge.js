@@ -26,6 +26,8 @@ function runCmdAsync(args, inputText) {
 
 const {
   classifyToolPose,
+  extractFailureInfo,
+  agentWindowTargets,
   normalizeHookEvent,
   httpResponseForHook,
   AgentSessionTracker,
@@ -418,6 +420,52 @@ async function run() {
   ok(dshFinal.includes('@demo/keep') && !dshFinal.includes('jiminai-pet-bridge'), 'dsh uninstall damaged YAML')
   ok(snippetForAgent('dsh', testPort, env).includes('jiminai-pet-bridge/index.mjs"'), 'dsh snippet missing index.mjs')
   ok(snippetForAgent('codex', testPort, env).includes('hooks = true'), 'codex snippet invalid')
+
+  // Timeout / API error / abort-error termination must map to `failed` (NEVER `done`),
+  // AND a non-terminal error (e.g. DSH agent/request-error) followed immediately by `turn/end`
+  // with zero recovery step must promote to `failed` instead of falsely celebrating `done`.
+  ok(extractFailureInfo({ terminationReason: 'DEADLINE_EXCEEDED' }).includes('超时'), 'timeout reason not detected')
+  ok(extractFailureInfo({ stop_reason: 'rate_limit_exceeded' }).includes('限流'), 'rate limit reason not detected')
+  ok(extractFailureInfo({ status: '504 Gateway Timeout' }).length > 0, '504 status not detected')
+  ok(extractFailureInfo({ isError: true }).length > 0, 'isError flag not detected')
+  ok(extractFailureInfo({ success: false }).length > 0, 'success:false not detected')
+  ok(extractFailureInfo({ reason: 'completed' }) === '', 'clean completed falsely flagged as failure')
+
+  const agyTimeout = normalizeHookEvent('antigravity', { hookEventName: 'Stop', conversationId: 't1', terminationReason: 'TIMEOUT', cwd: 'C:\\projects\\demo-app' })
+  ok(agyTimeout && agyTimeout.phase === 'failed' && agyTimeout.line.includes('超时') && agyTimeout.cwd === 'C:\\projects\\demo-app', 'antigravity timeout stop not failed: ' + JSON.stringify(agyTimeout))
+
+  const qoderTimeout = normalizeHookEvent('qoder', { hook_event_name: 'Stop', session_id: 'q1', stop_reason: 'timeout', cwd: 'E:\\demo-proj' })
+  ok(qoderTimeout && qoderTimeout.phase === 'failed' && qoderTimeout.cwd === 'E:\\demo-proj', 'qoder timeout stop not failed: ' + JSON.stringify(qoderTimeout))
+
+  const dshErrSeqEvents = []
+  const errTracker = new AgentSessionTracker({
+    onEmit: e => dshErrSeqEvents.push(e),
+    doneDebounceMs: 0,
+    doneHoldMs: 500,
+    failedHoldMs: 500,
+  })
+  errTracker.ingest(normalizeHookEvent('dsh', { event: 'turn/start', sessionId: 'dsh-err-1', cwd: 'E:\\my-app' }))
+  errTracker.ingest(normalizeHookEvent('dsh', { event: 'agent/request-error', sessionId: 'dsh-err-1', error: 'ustc-llm API error (404)' }))
+  // Immediately followed by a plain turn/end without error field -> MUST promote to failed & inherit cwd!
+  errTracker.ingest(normalizeHookEvent('dsh', { event: 'turn/end', sessionId: 'dsh-err-1', reason: 'completed' }))
+  const lastDshErr = dshErrSeqEvents[dshErrSeqEvents.length - 1]
+  ok(lastDshErr && lastDshErr.phase === 'failed' && lastDshErr.line.includes('404') && lastDshErr.cwd === 'E:\\my-app',
+    'dsh request-error -> turn/end must stay failed and inherit cwd: ' + JSON.stringify(lastDshErr))
+
+  // If the Agent DOES recover with a successful working step after a transient error, later turn/end MUST succeed as `done`.
+  dshErrSeqEvents.length = 0
+  errTracker.ingest(normalizeHookEvent('dsh', { event: 'turn/start', sessionId: 'dsh-ok-1' }))
+  errTracker.ingest(normalizeHookEvent('dsh', { event: 'tool/result', sessionId: 'dsh-ok-1', toolName: 'bash', isError: true, error: 'exit 1' }))
+  errTracker.ingest(normalizeHookEvent('dsh', { event: 'step/start', sessionId: 'dsh-ok-1' }))
+  errTracker.ingest(normalizeHookEvent('dsh', { event: 'turn/end', sessionId: 'dsh-ok-1', reason: 'completed' }))
+  const lastDshOk = dshErrSeqEvents[dshErrSeqEvents.length - 1]
+  ok(lastDshOk && lastDshOk.phase === 'done', 'recovered session should emit done: ' + JSON.stringify(lastDshOk))
+  errTracker.dispose()
+
+  const agyTarget = agentWindowTargets('antigravity', 'C:\\projects\\demo-app\\')
+  ok(agyTarget.processes.includes('Antigravity') && agyTarget.projectName === 'demo-app', 'agentWindowTargets antigravity mismatch: ' + JSON.stringify(agyTarget))
+  const dshTarget = agentWindowTargets('dsh', 'C:\\projects\\workspace')
+  ok(dshTarget.processes.includes('TokenWorks') && dshTarget.titleHints.includes('词元工坊') && dshTarget.projectName === 'workspace', 'agentWindowTargets dsh mismatch: ' + JSON.stringify(dshTarget))
 
   try { fs.rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* ignore */ }
 

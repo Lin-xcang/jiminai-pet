@@ -57,6 +57,7 @@ function resetHarness(userData) {
   fake.timers = []
   fake.intervals = []
   fake.workArea = { x: 0, y: 0, width: 1920, height: 1040 }
+  fake.displays = null
   fake.loginOpen = false
   fake.loginCalls = []
   fake.systemIdle = 0
@@ -168,8 +169,15 @@ const electron = {
     createEmpty: () => ({ isEmpty: () => true }),
   },
   screen: {
-    getPrimaryDisplay: () => ({ workArea: { ...fake.workArea } }),
-    getDisplayNearestPoint: () => ({ workArea: { ...fake.workArea } }),
+    getPrimaryDisplay: () => ({ workArea: { ...(fake.displays ? fake.displays[0] : fake.workArea) } }),
+    getDisplayNearestPoint: pt => {
+      if (Array.isArray(fake.displays) && fake.displays.length && pt && Number.isFinite(pt.x)) {
+        const hit = fake.displays.find(d => pt.x >= d.x && pt.x < d.x + d.width)
+        if (hit) return { workArea: { ...hit } }
+        return { workArea: { ...(pt.x < fake.displays[0].x ? fake.displays[0] : fake.displays[fake.displays.length - 1]) } }
+      }
+      return { workArea: { ...fake.workArea } }
+    },
     getCursorScreenPoint: () => ({ ...fake.cursor }),
   },
   powerMonitor: {
@@ -1066,36 +1074,138 @@ async function runAsyncScenarios() {
     ok(pet._minimized === false && (pet.restoreCalls || 0) >= 1 && (pet.moveTopCalls || 0) > movesBefore,
       'topmost: watchdog did not restore minimized pet or moveTop')
 
-    // Opening right-click context menu pauses moveTop briefly so pet doesn't cover its own menu
+    // Opening right-click context menu via Menu.popup pauses pet.moveTop for the ENTIRE open
+    // duration (even well past 8 s!) WITHOUT ever dropping pet out of topmost (so regular apps
+    // never bury the pet!), and resumes moveTop only after close.
+    const menuObj = fake.trays.length && fake.trays[fake.trays.length - 1].menu
+    let popupCb = null
+    if (menuObj) {
+      menuObj.popup = opts => { popupCb = opts && opts.callback }
+    }
     const movesAtMenu = pet.moveTopCalls || 0
     fake.ipcOn.get('pet:context-menu')({})
+    ok(!pet.topmostCalls.some(c => c.flag === false),
+      'topmost: pet must NEVER call setAlwaysOnTop(false) during right-click menu')
+    if (watchdog) watchdog.fn()
+    advance(30000)
     if (watchdog) watchdog.fn()
     ok((pet.moveTopCalls || 0) === movesAtMenu,
-      'topmost: watchdog should pause moveTop right after context menu opens')
+      'topmost: watchdog must stay paused even after 30 s while right-click menu is still open')
+    ok(typeof popupCb === 'function', 'topmost: Menu.popup callback was not registered')
+    const timersBeforeClose = fake.timers.length
+    if (popupCb) popupCb()
+    advance(150)
+    for (let i = timersBeforeClose; i < fake.timers.length; i += 1) fake.timers[i].fn()
+    ok((pet.moveTopCalls || 0) > movesAtMenu && pet.topmostCalls[pet.topmostCalls.length - 1].flag === true && pet.topmostCalls[pet.topmostCalls.length - 1].level === 'screen-saver',
+      'topmost: moveTop/screen-saver did not resume after right-click menu closed')
 
-    // After grace window expires, moveTop resumes cleanly
-    advance(9000)
-    if (watchdog) watchdog.fn()
-    ok((pet.moveTopCalls || 0) > movesAtMenu,
-      'topmost: moveTop did not resume after context menu grace window')
-
-    // Opening Settings window yields topmost (setAlwaysOnTop(false)) so pet never blocks Settings!
+    // Opening Settings elevates Settings ABOVE the pet (relativeLevel=2) while pet STAYS
+    // topmost above regular windows (never drops to setAlwaysOnTop(false)!).
     trayItem('设置…').click()
     const settingsWin = fake.windows.find(w => w !== pet)
     ok(Boolean(settingsWin), 'topmost: settings window was not created')
-    const lastAfterOpen = pet.topmostCalls[pet.topmostCalls.length - 1]
-    ok(lastAfterOpen && lastAfterOpen.flag === false,
-      'topmost: opening Settings must yield topmost (false), got ' + JSON.stringify(lastAfterOpen))
-    // Watchdog tick while Settings is active must NOT steal topmost back over Settings
-    const movesWhileSettings = pet.moveTopCalls || 0
+    ok(!pet.topmostCalls.some(c => c.flag === false),
+      'topmost: pet must NEVER drop setAlwaysOnTop(false) when Settings opens')
+    const lastSettingsTop = settingsWin && settingsWin.topmostCalls && settingsWin.topmostCalls[settingsWin.topmostCalls.length - 1]
+    ok(lastSettingsTop && lastSettingsTop.flag === true && lastSettingsTop.relativeLevel === 2,
+      'topmost: focused Settings must elevate above pet (relativeLevel=2), got ' + JSON.stringify(lastSettingsTop))
+    // Watchdog tick while Settings is focused (even 30 s later!) must NOT call pet.moveTop
+    const movesWhileSettingsFocused = pet.moveTopCalls || 0
+    advance(30000)
     if (watchdog) watchdog.fn()
-    ok(pet.topmostCalls[pet.topmostCalls.length - 1].flag === false && (pet.moveTopCalls || 0) === movesWhileSettings,
-      'topmost: watchdog stole topmost while Settings window was open')
-    // Closing Settings immediately restores screen-saver topmost!
+    ok((pet.moveTopCalls || 0) === movesWhileSettingsFocused,
+      'topmost: watchdog stole Z-order above focused Settings window')
+    // When user switches away from Settings (blur after startup window), ONLY Settings drops
+    // to non-topmost so regular apps can cover Settings while pet stays on top of regular apps!
+    if (settingsWin) settingsWin.emit('blur')
+    const settingsAfterBlur = settingsWin && settingsWin.topmostCalls && settingsWin.topmostCalls[settingsWin.topmostCalls.length - 1]
+    ok(settingsAfterBlur && settingsAfterBlur.flag === false,
+      'topmost: blurred Settings must release topmost so it behaves like a normal window')
+    ok((pet.moveTopCalls || 0) > movesWhileSettingsFocused && !pet.topmostCalls.some(c => c.flag === false),
+      'topmost: pet must remain topmost above regular apps when Settings blurs')
+    // Re-focusing Settings elevates it back above pet cleanly
+    if (settingsWin) settingsWin.emit('focus')
+    const settingsRefocused = settingsWin && settingsWin.topmostCalls && settingsWin.topmostCalls[settingsWin.topmostCalls.length - 1]
+    ok(settingsRefocused && settingsRefocused.flag === true && settingsRefocused.relativeLevel === 2,
+      'topmost: re-focused Settings did not elevate back above pet')
+    // Closing Settings leaves pet firmly at screen-saver topmost!
     if (settingsWin) settingsWin.emit('closed')
     const lastAfterClose = pet.topmostCalls[pet.topmostCalls.length - 1]
     ok(lastAfterClose && lastAfterClose.flag === true && lastAfterClose.level === 'screen-saver',
-      'topmost: closing Settings did not restore screen-saver topmost, got ' + JSON.stringify(lastAfterClose))
+      'topmost: closing Settings did not keep screen-saver topmost, got ' + JSON.stringify(lastAfterClose))
+  }
+
+  // ------------------------------------------------------------------ 30. dual-monitor interior seam tuck
+  // Left edge of right monitor (x=1920) at 50% deep reveal: window center falls onto monitor 1
+  // (<1920), so displayForTucked MUST stay anchored on monitor 2, compute exact visibleSpan
+  // starting at seam (1920 - bounds.x > 0), and keep the pet pinned on monitor 2 across resize.
+  {
+    const { pet } = boot({ skin: 'gemini', size: 100, tuckVisible: 0.5, x: 2050, y: 300, tucked: null })
+    fake.displays = [
+      { x: 0, y: 0, width: 1920, height: 1040 },
+      { x: 1920, y: 0, width: 1920, height: 1040 },
+    ]
+    pet.setPosition(2050, 300)
+    fake.cursor = { x: 2100, y: 360 }
+    dragStart({ x: 2100, y: 360 })
+    fake.cursor = { x: 1915, y: 360 }
+    tick()
+    fake.sent.length = 0
+    dragEnd()
+    const peekMsg = [...fake.sent].reverse().find(m => m.channel === 'pet:state' && m.payload && m.payload.state === 'peek')
+    ok(Boolean(peekMsg && peekMsg.payload.facing === 'left'), 'dual-monitor: should tuck on left edge of Monitor 2')
+    const boundsAfter = pet.getBounds()
+    const expectedMinX = 1920 - boundsAfter.x
+    ok(expectedMinX > 0 && peekMsg && Array.isArray(peekMsg.payload.visibleSpan) &&
+      peekMsg.payload.visibleSpan[0] === expectedMinX && peekMsg.payload.visibleSpan[1] === boundsAfter.width,
+      'dual-monitor: visibleSpan must clip Monitor 1 bleed [' + expectedMinX + ',' + boundsAfter.width + '], got ' + JSON.stringify(peekMsg && peekMsg.payload.visibleSpan))
+    // Resizing while tucked deeply at 50% must stay pinned on Monitor 2 (never jump to x < 0 on Monitor 1!)
+    fake.ipcOn.get('pet:resize')({}, 10)
+    ok(pet.getBounds().x > 1700, 'dual-monitor: resize jumped pet onto Monitor 1: x=' + pet.getBounds().x)
+  }
+
+  // ------------------------------------------------------------------ 31. click-to-jump IPC (`agent:focus`) + tucked click preserves tuck during alert
+  {
+    process.env.PET_TEST_SKIP_FOCUS = '1'
+    try {
+      const { userData } = boot({ skin: 'white-dragon-standard', size: 100, tucked: 'left', tuckVisible: 0.6, agentBridgeEnabled: false })
+      const focusHandler = fake.ipcHandle.get('agent:focus')
+      ok(typeof focusHandler === 'function', 'agent:focus IPC handler missing')
+      const res = await focusHandler({}, { source: 'antigravity', cwd: 'C:\\projects\\demo-app' })
+      ok(res && res.ok && res.targets && res.targets.processes.includes('Antigravity') && res.targets.projectName === 'demo-app',
+        'agent:focus returned unexpected result: ' + JSON.stringify(res))
+
+      // Trigger a simulated Agent `done` alert while tucked, then plain-click the tucked pet body:
+      // must NOT untuck (`settings.tucked` stays `'left'`) and MUST send `pet:interact` so renderer jumps!
+      const simHandler = fake.ipcHandle.get('agent:simulate')
+      ok(typeof simHandler === 'function', 'agent:simulate handler missing')
+      await simHandler({}, { state: 'done', source: 'antigravity', agent: 'Antigravity' })
+      fake.sent.length = 0
+      fake.cursor = { x: 20, y: 300 }
+      fake.ipcOn.get('pet:drag-start')({}, { x: 20, y: 300 })
+      fake.ipcOn.get('pet:drag-end')({}, { clicked: true })
+      const stillTucked = readSettings(userData).tucked === 'left'
+      const sentInteract = fake.sent.some(m => m.channel === 'pet:interact')
+      const sentUntuck = fake.sent.some(m => m.channel === 'pet:state' && m.payload && m.payload.untucked === true)
+      ok(stillTucked && sentInteract && !sentUntuck,
+        'tucked click during Agent done should jump without untucking: stillTucked=' + stillTucked + ' interact=' + sentInteract + ' untuck=' + sentUntuck)
+
+      // Per-skin line isolation: editing lines on gemini must NOT leak onto white-dragon-standard
+      const saveHandler = fake.ipcHandle.get('settings:save')
+      const loadHandler = fake.ipcHandle.get('settings:load')
+      await saveHandler({}, {
+        settings: { skin: 'gemini', size: 100, brightness: 1, saturation: 1, mode: 'idle' },
+        lines: { 'agent-done': ['自定义猫猫完成喵'] },
+      })
+      const snap = await loadHandler({})
+      const gemDone = snap.manifests.gemini.lines['agent-done'] || []
+      const dragonDone = snap.manifests['white-dragon-standard'].lines['agent-done'] || []
+      ok(gemDone[0] === '自定义猫猫完成喵', 'per-skin lines: gemini custom agent-done not saved')
+      ok(!dragonDone.includes('自定义猫猫完成喵') && dragonDone.every(s => !s.includes('喵') && !s.includes('前辈')),
+        'per-skin lines: gemini edit leaked or forbidden wording found in white-dragon-standard: ' + JSON.stringify(dragonDone))
+    } finally {
+      delete process.env.PET_TEST_SKIP_FOCUS
+    }
   }
 }
 

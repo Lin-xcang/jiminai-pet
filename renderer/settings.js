@@ -2,8 +2,39 @@
 // Settings window: reads the live skin + saved settings overrides, edits both.
 
 const api = window.petApi
-const DEMO = [['待机', 'idle'], ['思考', 'working'], ['需要确认', 'attention'], ['完成', 'done'], ['失败', 'failed'], ['打盹', 'sleep'], ['告别', 'bye']]
-const ORDER = ['done', 'attention', 'failed', 'react', 'working', 'relax', 'greet', 'bye', 'sleep', 'greet-morning', 'greet-noon', 'greet-evening', 'greet-night']
+const DEMO = [['思考', 'working'], ['子代理', 'delegate'], ['需要确认', 'attention'], ['完成', 'done'], ['失败', 'failed'], ['打盹', 'sleep'], ['告别', 'bye']]
+const ORDER = [
+  'done', 'attention', 'failed', 'react', 'working', 'relax', 'greet', 'bye', 'sleep',
+  'greet-morning', 'greet-noon', 'greet-evening', 'greet-night', 'tuckClock',
+  'agent-done', 'agent-attention', 'agent-failed', 'agent-timer',
+  'agent-think', 'agent-read', 'agent-write', 'agent-search', 'agent-run', 'agent-delegate',
+]
+const LINE_LABEL = {
+  done: '完成',
+  attention: '提醒',
+  failed: '出错',
+  react: '戳一戳',
+  working: '工作中',
+  relax: '放松',
+  greet: '打招呼',
+  bye: '告别',
+  sleep: '打盹',
+  'greet-morning': '早间问候',
+  'greet-noon': '午间问候',
+  'greet-evening': '傍晚问候',
+  'greet-night': '夜间问候',
+  tuckClock: '贴边报时',
+  'agent-done': '联动·任务完成',
+  'agent-attention': '联动·需要确认',
+  'agent-failed': '联动·任务失败',
+  'agent-timer': '联动·定时闹钟',
+  'agent-think': '联动·思考',
+  'agent-read': '联动·读文件',
+  'agent-write': '联动·改代码',
+  'agent-search': '联动·检索资料',
+  'agent-run': '联动·运行命令',
+  'agent-delegate': '联动·子代理',
+}
 // the three rotations the pet can run (see renderer/pet.js MODES)
 const MODES = ['idle', 'working', 'relax']
 const MODE_LABEL = { idle: '待机', working: '工作中', relax: '放松' }
@@ -463,6 +494,89 @@ function editorManifest() {
   return manifests[pickedSkin] || snapshot.skin
 }
 
+// Cached data URLs for skin-driven emblem overlays (e.g. rotating right-side 6-loop knot on think).
+const overlayUrlCache = new Map()
+function overlayDataUrl(type) {
+  if (overlayUrlCache.has(type)) return overlayUrlCache.get(type)
+  if (type !== 'knot6') return null
+  const c = document.createElement('canvas')
+  const dim = 256
+  c.width = dim
+  c.height = dim
+  const g = c.getContext('2d')
+  if (!g) return null
+  const s = 2.05
+  const a = 9.2 * s
+  const D = 27.6 * s
+  const R = (D * Math.sqrt(3)) / 2 - a
+  const alpha = Math.asin(a / R)
+  const tEnd = (4 * Math.PI) / 3 - alpha
+  const cx0 = D / 2
+  const cy0 = (D * Math.sqrt(3)) / 2
+  const xStart = -a / Math.sqrt(3)
+  g.save()
+  g.translate(dim / 2, dim / 2)
+  g.scale(1, -1)
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  const traceLobes = () => {
+    for (let k = 0; k < 6; k += 1) {
+      g.save()
+      g.rotate((k * Math.PI) / 3)
+      g.beginPath()
+      g.moveTo(xStart, a)
+      g.lineTo(cx0, a)
+      g.arc(cx0, cy0, R, -Math.PI / 2, tEnd, false)
+      g.stroke()
+      g.restore()
+    }
+  }
+  g.save()
+  g.strokeStyle = 'rgba(162, 148, 240, 0.44)'
+  g.lineWidth = 10.5 * s
+  g.shadowColor = 'rgba(150, 134, 240, 0.72)'
+  g.shadowBlur = 11 * s
+  traceLobes()
+  g.restore()
+  g.strokeStyle = 'rgba(102, 92, 152, 0.96)'
+  g.lineWidth = 7.4 * s
+  traceLobes()
+  g.strokeStyle = 'rgba(218, 212, 248, 0.98)'
+  g.lineWidth = 5.0 * s
+  traceLobes()
+  g.strokeStyle = 'rgba(252, 250, 255, 0.98)'
+  g.lineWidth = 2.6 * s
+  traceLobes()
+  g.strokeStyle = 'rgba(110, 100, 162, 0.55)'
+  g.lineWidth = 1.2 * s
+  for (let k = 0; k < 6; k += 1) {
+    g.save()
+    g.rotate((k * Math.PI) / 3)
+    g.beginPath()
+    g.moveTo(xStart + 1.5 * s, a - 2.6 * s)
+    g.lineTo(xStart + 1.5 * s, a + 2.6 * s)
+    g.stroke()
+    g.restore()
+  }
+  g.restore()
+  const url = c.toDataURL('image/png')
+  overlayUrlCache.set(type, url)
+  return url
+}
+
+function overlayRectInBox(boxW, boxH, frame, overlay) {
+  const fw = (frame && frame.width) || 680
+  const fh = (frame && frame.height) || 1008
+  const scale = Math.min(boxW / fw, boxH / fh)
+  const ox = (boxW - fw * scale) / 2
+  const oy = (boxH - fh * scale) / 2
+  return {
+    left: ox + overlay.x * scale,
+    top: oy + overlay.y * scale,
+    dim: overlay.size * 1.32 * scale,
+  }
+}
+
 // One chip per action, with its first frame as a thumbnail. Short click selects/deselects,
 // long press opens the enlarged animated preview.
 function renderPools() {
@@ -470,6 +584,7 @@ function renderPools() {
   box.innerHTML = ''
   const manifest = editorManifest()
   const files = manifest.animationFiles || {}
+  const overlays = manifest.animationOverlay || {}
   const names = manifest.poolAnimations || manifest.animations || []
   const owner = $('poolOwner')
   if (owner) owner.textContent = '下面这些属于「' + (manifest.name || manifest.id) + '」：换形象时分组会跟着换（贴边用的 peek 素材不在这里，它们是独立的）。'
@@ -488,6 +603,24 @@ function renderPools() {
       input.dataset.animation = name
       input.className = 'poolToggle'
       const file = files[name]
+      const ov = overlays[name]
+      let thumb = null
+      if (file) {
+        const thumbChildren = [el('img', { class: 'chipImg', src: '../skins/' + manifest.id + '/' + file, alt: name })]
+        if (ov) {
+          const url = overlayDataUrl(ov.type)
+          if (url) {
+            const rect = overlayRectInBox(60, 66, manifest.frame, ov)
+            const ovImg = el('img', { class: 'chipOverlay', src: url, alt: '' })
+            ovImg.style.left = rect.left.toFixed(1) + 'px'
+            ovImg.style.top = rect.top.toFixed(1) + 'px'
+            ovImg.style.width = rect.dim.toFixed(1) + 'px'
+            ovImg.style.height = rect.dim.toFixed(1) + 'px'
+            thumbChildren.push(ovImg)
+          }
+        }
+        thumb = el('div', { class: 'chipThumb' }, thumbChildren)
+      }
       const chip = el('div', {
         class: 'actionChip' + (input.checked ? ' on' : ''),
         role: 'checkbox',
@@ -496,7 +629,7 @@ function renderPools() {
         title: '点一下选中/取消，长按放大预览',
       }, [
         input,
-        file ? el('img', { src: '../skins/' + manifest.id + '/' + file, alt: name }) : null,
+        thumb,
         el('span', { text: name }),
       ])
       const toggle = () => {
@@ -552,13 +685,15 @@ function openPreview(name) {
   const manifest = editorManifest()
   const frames = (manifest.animationFrames || {})[name] || []
   const motion = (manifest.animationMotion || {})[name] || 'none'
+  const overlay = (manifest.animationOverlay || {})[name] || null
   if (!frames.length) return
   const image = $('previewImage')
+  const ovEl = $('previewOverlay')
   const layer = $('preview')
   $('previewName').textContent = name
-  $('previewMotion').textContent = motion === 'none'
-    ? (frames.length > 1 ? frames.length + ' 帧' : '静止立绘')
-    : '动作：' + motion
+  $('previewMotion').textContent = overlay && motion === 'none'
+    ? '右侧六瓣结缓慢旋转'
+    : (motion === 'none' ? (frames.length > 1 ? frames.length + ' 帧' : '静止立绘') : '动作：' + motion)
   let index = 0
   const show = () => {
     image.src = '../skins/' + manifest.id + '/' + frames[index].file
@@ -566,6 +701,23 @@ function openPreview(name) {
     image.className = 'previewArt motion-' + motion
   }
   show()
+  if (ovEl) {
+    const url = overlay ? overlayDataUrl(overlay.type) : null
+    if (overlay && url) {
+      const rect = overlayRectInBox(360, 420, manifest.frame, overlay)
+      ovEl.src = url
+      ovEl.style.left = rect.left.toFixed(1) + 'px'
+      ovEl.style.top = rect.top.toFixed(1) + 'px'
+      ovEl.style.width = rect.dim.toFixed(1) + 'px'
+      ovEl.style.height = rect.dim.toFixed(1) + 'px'
+      ovEl.style.setProperty('--spin-ms', ((overlay.periodMs || 12000) / 1000) + 's')
+      ovEl.className = 'previewOverlay spin'
+      ovEl.hidden = false
+    } else {
+      ovEl.hidden = true
+      ovEl.className = 'previewOverlay'
+    }
+  }
   if (previewFrameTimer) clearTimeout(previewFrameTimer)
   previewFrameTimer = 0
   if (frames.length > 1) {
@@ -586,6 +738,8 @@ function closePreview() {
   if (previewFrameTimer) clearTimeout(previewFrameTimer)
   previewFrameTimer = 0
   cancelLongPress()
+  const ovEl = $('previewOverlay')
+  if (ovEl) { ovEl.hidden = true; ovEl.className = 'previewOverlay' }
   $('preview').hidden = true
 }
 
@@ -623,8 +777,12 @@ function renderLines() {
   const box = $('lines')
   box.innerHTML = ''
   const manifest = editorManifest()
-  const mapping = snapshot.overrides.lineAnimations || {}
+  const mapping = (manifest && manifest.lineAnimations) || {}
   const animations = manifest.animations || []
+  box.appendChild(el('p', {
+    class: 'hint',
+    text: '以下台词属于「' + (manifest.name || manifest.id) + '」，各形象独立保存（含 Agent 联动台词，支持 {agent} / {span} / {time} 占位符）。',
+  }))
   for (const key of lineKeys()) {
     const row = el('div', { class: 'lineRow' })
     const select = el('select', {})
@@ -640,8 +798,9 @@ function renderLines() {
     ta.className = 'lineText'
     ta.value = (manifest.lines[key] || []).join('\n')
 
+    const labelText = LINE_LABEL[key] ? (LINE_LABEL[key] + ' · ' + key) : key
     row.appendChild(el('div', { class: 'lineHead' }, [
-      el('code', { text: key }),
+      el('code', { text: labelText }),
       select,
       el('span', { class: 'hint', text: '（' + (manifest.lines[key] || []).length + ' 句）' }),
     ]))
@@ -668,7 +827,10 @@ function renderQuickMenu() {
   const box = $('quickMenu')
   box.innerHTML = ''
   const enabled = (snapshot.overrides.quickMenu || {}).demoStates
-  const current = Array.isArray(enabled) && enabled.length ? enabled : DEMO.map(item => item[1])
+  const upgraded = Array.isArray(enabled) && enabled.length >= 6 && enabled.includes('idle') && !enabled.includes('delegate')
+    ? [...enabled, 'delegate']
+    : enabled
+  const current = Array.isArray(upgraded) && upgraded.length ? upgraded : DEMO.map(item => item[1])
   for (const [label, state] of DEMO) {
     const input = el('input', { type: 'checkbox' })
     input.value = state

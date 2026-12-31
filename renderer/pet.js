@@ -76,6 +76,21 @@
   let agentHoldTimer = 0
   let agentLive = null
   let agentAllowClock = false
+  let agentJumpTarget = null
+
+  function activeAgentJump() {
+    if (!agentJumpTarget) return null
+    if (agentJumpTarget.until && Date.now() > agentJumpTarget.until) {
+      agentJumpTarget = null
+      return null
+    }
+    return agentJumpTarget
+  }
+
+  function clearAgentJump() {
+    agentJumpTarget = null
+    if (bubble.classList) bubble.classList.remove('clickable')
+  }
 
   function clearGreetTimer() {
     if (greetTimer) clearTimeout(greetTimer)
@@ -343,9 +358,22 @@
     return found ? found.slice(0, found.length - suffix.length) : null
   }
 
-  function showBubble(text, ms, owner) {
+  function showBubble(text, ms, owner, jumpTarget) {
     if (!text) return
-    bubble.textContent = text
+    const clickable = Boolean(jumpTarget && jumpTarget.label)
+    if (typeof document.createElement === 'function' && typeof bubble.appendChild === 'function') {
+      bubble.textContent = ''
+      bubble.appendChild(document.createTextNode(text))
+      if (clickable) {
+        const hint = document.createElement('span')
+        hint.className = 'bubble-jump'
+        hint.textContent = '↗ 点击切回 ' + jumpTarget.label
+        bubble.appendChild(hint)
+      }
+    } else {
+      bubble.textContent = text
+    }
+    if (bubble.classList) bubble.classList.toggle('clickable', clickable)
     bubble.hidden = false
     bubbleUntil = Date.now() + (ms || 3600)
     bubbleOwner = owner || ''
@@ -376,16 +404,25 @@
     badge.textContent = text
     badge.hidden = false
     badgeUntil = Date.now() + (ms || 4000)
+    let left
+    let top
     if (skin.badge) {
       const scale = layout.pet.width / skin.frame.width
-      badge.style.left = Math.round(layout.pet.x + skin.badge[0] * scale) + 'px'
-      badge.style.top = Math.round(layout.pet.y + skin.badge[1] * scale) + 'px'
+      left = Math.round(layout.pet.x + skin.badge[0] * scale)
+      top = Math.round(layout.pet.y + skin.badge[1] * scale)
     } else {
       // a skin without anchors.badge still has to put the marker on the pet, not in the
       // transparent margin at the window origin
-      badge.style.left = Math.round(layout.pet.x + layout.pet.width - 22) + 'px'
-      badge.style.top = Math.round(layout.pet.y + 8) + 'px'
+      left = Math.round(layout.pet.x + layout.pet.width - 22)
+      top = Math.round(layout.pet.y + 8)
     }
+    if (isTucked() && Array.isArray(tuckVisibleSpan) && tuckVisibleSpan.length === 2) {
+      const minLeft = tuckVisibleSpan[0] + 4
+      const maxLeft = Math.max(minLeft, tuckVisibleSpan[1] - 24)
+      left = Math.min(Math.max(left, minLeft), maxLeft)
+    }
+    badge.style.left = left + 'px'
+    badge.style.top = top + 'px'
   }
 
   // Which rotation is running: 待机 / 工作中 / 放松. The tray and the settings page both
@@ -549,6 +586,12 @@
     } else if (next === 'working') {
       play('think', now)
       workAt = performance.now() + between(pace.workGap)
+    } else if (next === 'delegate') {
+      play('delegate', now)
+      const fallbackLine = skin && skin.id && skin.id.startsWith('white-dragon')
+        ? '已派小龙娘与豆龙去分头处理啦 ✦'
+        : '派出小分身干活去啦～'
+      showBubble(notes.line || line('agent-delegate') || line('delegate') || fallbackLine, 4500)
     } else if (next === 'relax') {
       play(REST_POSE, now)
       relaxAt = performance.now() + between(pace.relaxGap)
@@ -630,6 +673,40 @@
     if (previous !== next) schedule()
   }
 
+  // Resolve per-character customizable Agent联动 bubble text from the active skin's `lines`
+  // (`agent-think`/`agent-read`/`agent-write`/`agent-search`/`agent-run`/`agent-delegate`/
+  // `agent-attention`/`agent-done`/`agent-failed`/`agent-timer`), so each character speaks
+  // strictly in its own persona instead of inheriting hardcoded catgirl lines.
+  function resolveAgentBubble(payload) {
+    if (!payload) return ''
+    if (payload.customLine && payload.line) return payload.line
+    const phase = payload.phase
+    let key = ''
+    if (payload.isScheduleWait) key = 'agent-timer'
+    else if (phase === 'working') key = 'agent-' + (payload.pose || 'think')
+    else if (phase === 'attention' || phase === 'done' || phase === 'failed') key = 'agent-' + phase
+    let tpl = key ? line(key) : ''
+    if (!tpl && phase === 'working') tpl = line('agent-think')
+    if (!tpl) return payload.line || (phase === 'attention' || phase === 'done' || phase === 'failed' ? line(phase) : '')
+    const agent = payload.agent || 'Agent'
+    const span = payload.scheduleSpan ? payload.scheduleSpan + '后' : '到点'
+    const detail = payload.detail || ''
+    const hasAgentToken = tpl.includes('{agent}')
+    const hasDetailToken = tpl.includes('{detail}')
+    let text = tpl
+      .replace(/\{agent\}/g, agent)
+      .replace(/\{span\}/g, span)
+      .replace(/\{detail\}/g, detail)
+    if (!hasAgentToken && payload.agent) text = '[' + payload.agent + '] ' + text
+    if (!hasDetailToken && detail && (phase === 'failed' || (phase === 'attention' && detail !== '等待你回答或确认' && detail !== '等待你确认'))) {
+      text += '（' + detail + '）'
+    }
+    if (Number(payload.remainingTasks) > 0) {
+      text += '（另有 ' + Number(payload.remainingTasks) + ' 个任务进行中）'
+    }
+    return text
+  }
+
   // Apply live Agent lifecycle events (working: think/read/write/search/run/delegate,
   // attention, done, failed, idle) without ever breaking the tuck sprite or interrupting drag/bye.
   function applyAgentState(payload) {
@@ -640,6 +717,7 @@
 
     if (phase === 'idle') {
       agentLive = null
+      clearAgentJump()
       clearAgentHoldTimer()
       if (badge.textContent === '?') {
         badge.hidden = true
@@ -651,10 +729,11 @@
         bubbleOwner = ''
       }
       if (state === 'agent') setState(activeMode)
-      if (payload.line) {
+      const idleBubble = payload.isScheduleWait ? resolveAgentBubble(payload) : (payload.line || '')
+      if (idleBubble) {
         const quotaLive = !bubble.hidden && bubbleOwner === 'quota' && Date.now() < bubbleUntil
         if (!quotaLive && (!isTucked() || payload.tuckNotify !== false)) {
-          showBubble(payload.line, 4500, 'agent-info')
+          showBubble(idleBubble, 4500, 'agent-info')
         }
       }
       return
@@ -663,6 +742,21 @@
     const persistent = phase === 'working' || phase === 'attention'
     if (persistent) agentLive = { ...payload }
     else agentLive = null
+
+    const alertPhase = phase === 'attention' || phase === 'done' || phase === 'failed'
+    const jumpLabel = payload.agent || payload.source || ''
+    const holdDuration = Number(payload.holdMs) || (phase === 'failed' ? 5500 : (phase === 'done' ? 4500 : 12000))
+    if (alertPhase && jumpLabel) {
+      agentJumpTarget = {
+        source: payload.source || 'custom',
+        label: jumpLabel,
+        cwd: payload.cwd || '',
+        phase,
+        until: phase === 'attention' ? Infinity : Date.now() + holdDuration,
+      }
+    } else if (phase === 'working') {
+      clearAgentJump()
+    }
 
     if (state === 'bye') return
 
@@ -685,15 +779,16 @@
       if (!tuckNotify) return
       if (phase === 'attention') {
         showBadge('?', 12000)
-        showBubble(payload.line || line('attention'), 10000, 'agent-attention')
+        showBubble(resolveAgentBubble(payload) || line('attention'), 10000, 'agent-attention', agentJumpTarget)
       } else if (phase === 'done') {
-        showBadge('!', payload.holdMs || 4500)
-        showBubble(payload.line || line('done'), payload.holdMs || 4500, 'agent-done')
+        showBadge('!', holdDuration)
+        showBubble(resolveAgentBubble(payload) || line('done'), holdDuration, 'agent-done', agentJumpTarget)
       } else if (phase === 'failed') {
-        showBadge('!', payload.holdMs || 5500)
-        showBubble(payload.line || line('failed'), payload.holdMs || 5500, 'agent-failed')
-      } else if (phase === 'working' && payload.showBubble && payload.line && !quotaBubbleActive) {
-        showBubble(payload.line, 2600, 'agent-working')
+        showBadge('!', holdDuration)
+        showBubble(resolveAgentBubble(payload) || line('failed'), holdDuration, 'agent-failed', agentJumpTarget)
+      } else if (phase === 'working' && payload.showBubble && !quotaBubbleActive) {
+        const workText = resolveAgentBubble(payload)
+        if (workText) showBubble(workText, 2600, 'agent-working')
       }
       return
     }
@@ -725,18 +820,22 @@
         bubbleUntil = 0
         bubbleOwner = ''
       }
-      if (payload.showBubble && payload.line && !quotaBubbleActive) showBubble(payload.line, 2800, 'agent-working')
+      if (payload.showBubble && !quotaBubbleActive) {
+        const workText = resolveAgentBubble(payload)
+        if (workText) showBubble(workText, 2800, 'agent-working')
+      }
     } else if (phase === 'attention') {
       play('attention', now)
       showBadge('?', 15000)
-      showBubble(payload.line || line('attention'), 12000, 'agent-attention')
+      showBubble(resolveAgentBubble(payload) || line('attention'), 12000, 'agent-attention', agentJumpTarget)
     } else if (phase === 'done' || phase === 'failed') {
-      const hold = Number(payload.holdMs) || (phase === 'failed' ? 5500 : 4500)
+      const hold = holdDuration
       play(phase, now)
       showBadge('!', hold)
-      showBubble(payload.line || line(phase), hold, 'agent-' + phase)
+      showBubble(resolveAgentBubble(payload) || line(phase), hold, 'agent-' + phase, agentJumpTarget)
       agentHoldTimer = setTimeout(() => {
         agentHoldTimer = 0
+        if (agentJumpTarget && agentJumpTarget.phase === phase) clearAgentJump()
         if (state !== 'agent') return
         if (tuckedFacing) setState('peek', { facing: tuckedFacing, variant: tuckedVariant })
         else if (agentLive) applyAgentState(agentLive)
@@ -895,6 +994,107 @@
     return !isFallback
   }
 
+  // Cached high-DPI offscreen emblem sprites for skin-driven animated overlays (e.g. rotating 6-loop knot).
+  const overlayCache = new Map()
+  function getOverlayBitmap(type) {
+    if (overlayCache.has(type)) return overlayCache.get(type)
+    if (type !== 'knot6' || typeof document.createElement !== 'function') return null
+    const off = document.createElement('canvas')
+    if (!off || typeof off.getContext !== 'function') return null
+    const dim = 256
+    off.width = dim
+    off.height = dim
+    const g = off.getContext('2d')
+    if (!g) return null
+    const s = 2.05
+    const a = 9.2 * s
+    const D = 27.6 * s
+    const R = (D * Math.sqrt(3)) / 2 - a
+    const alpha = Math.asin(a / R)
+    const tEnd = (4 * Math.PI) / 3 - alpha
+    const cx0 = D / 2
+    const cy0 = (D * Math.sqrt(3)) / 2
+    const xStart = -a / Math.sqrt(3)
+    g.save()
+    g.translate(dim / 2, dim / 2)
+    g.scale(1, -1)
+    g.lineCap = 'round'
+    g.lineJoin = 'round'
+    const traceLobes = () => {
+      for (let k = 0; k < 6; k += 1) {
+        g.save()
+        g.rotate((k * Math.PI) / 3)
+        g.beginPath()
+        g.moveTo(xStart, a)
+        g.lineTo(cx0, a)
+        g.arc(cx0, cy0, R, -Math.PI / 2, tEnd, false)
+        g.stroke()
+        g.restore()
+      }
+    }
+    g.save()
+    g.strokeStyle = 'rgba(162, 148, 240, 0.44)'
+    g.lineWidth = 10.5 * s
+    g.shadowColor = 'rgba(150, 134, 240, 0.72)'
+    g.shadowBlur = 11 * s
+    traceLobes()
+    g.restore()
+    g.strokeStyle = 'rgba(102, 92, 152, 0.96)'
+    g.lineWidth = 7.4 * s
+    traceLobes()
+    g.strokeStyle = 'rgba(218, 212, 248, 0.98)'
+    g.lineWidth = 5.0 * s
+    traceLobes()
+    g.strokeStyle = 'rgba(252, 250, 255, 0.98)'
+    g.lineWidth = 2.6 * s
+    traceLobes()
+    g.strokeStyle = 'rgba(110, 100, 162, 0.55)'
+    g.lineWidth = 1.2 * s
+    for (let k = 0; k < 6; k += 1) {
+      g.save()
+      g.rotate((k * Math.PI) / 3)
+      g.beginPath()
+      g.moveTo(xStart + 1.5 * s, a - 2.6 * s)
+      g.lineTo(xStart + 1.5 * s, a + 2.6 * s)
+      g.stroke()
+      g.restore()
+    }
+    g.restore()
+    off._src = 'overlay:' + type
+    overlayCache.set(type, off)
+    return off
+  }
+
+  function paintOverlay(overlay, elapsed, alpha) {
+    if (!overlay || !skin || !skin.frame || !layout || !layout.pet) return
+    const pet = layout.pet
+    const scaleX = pet.width / (skin.frame.width || 1)
+    const scaleY = pet.height / (skin.frame.height || 1)
+    const cx = pet.x + overlay.x * scaleX
+    const cy = pet.y + overlay.y * scaleY
+    const drawDim = overlay.size * 1.32 * Math.min(scaleX, scaleY)
+    const period = overlay.periodMs || 12000
+    const angle = reduceMotion.matches ? 0 : ((elapsed % period) / period) * Math.PI * 2
+    const bmp = getOverlayBitmap(overlay.type)
+    context.save()
+    context.globalAlpha = alpha
+    context.translate(cx, cy)
+    context.rotate(angle)
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = 'high'
+    context.filter = 'brightness(' + look.brightness + ') saturate(' + look.saturation + ')'
+    if (bmp) {
+      context.drawImage(bmp, -drawDim / 2, -drawDim / 2, drawDim, drawDim)
+    } else {
+      // Headless / minimal canvas fallback so Node smoke tests can still observe overlay rotation.
+      context.beginPath()
+      context.arc(0, 0, drawDim * 0.25, 0, Math.PI * 2)
+      context.stroke()
+    }
+    context.filter = 'none'
+    context.restore()
+  }
+
   function draw() {
     if (!skin || !layout) return
     const now = performance.now()
@@ -914,10 +1114,19 @@
       canvas.style.height = layout.window.height + 'px'
       lastFrameKey = ''
     }
-    // Include skin.id and loadGeneration so same-named files across skins (e.g. greet-noon.webp)
-    // never share a cache key.
+    // Include skin.id, loadGeneration, tuck clip span, and overlay angle step so same-named files,
+    // multi-monitor clips, and slow-spinning emblems repaint smoothly without shaking the body.
+    const clipSpan = isTucked() && Array.isArray(tuckVisibleSpan) && tuckVisibleSpan.length === 2
+      ? tuckVisibleSpan
+      : null
+    const overlay = !morph && animation_.overlay ? animation_.overlay : null
+    const overlayStep = overlay
+      ? (reduceMotion.matches ? 0 : Math.floor(((elapsed % (overlay.periodMs || 12000)) / (overlay.periodMs || 12000)) * 720))
+      : -1
     const key = [skin.id, loadGeneration, frame.file, frame.crop && frame.crop.x, frame.crop && frame.crop.y, motion.dx, motion.dy, motion.rotate, motion.scaleY, ratio,
-      morph ? morph.to : '', morph ? Math.round(morphT * 24) : 0].join('|')
+      morph ? morph.to : '', morph ? Math.round(morphT * 24) : 0,
+      clipSpan ? clipSpan[0] + ':' + clipSpan[1] : '',
+      overlay ? overlay.type + ':' + overlayStep : ''].join('|')
     if (key !== lastFrameKey) {
       // Never clear the canvas to blank transparent when the bitmap is still decoding and no
       // fallback is ready: keeping the previous frame prevents the pet from vanishing for 1-2 s.
@@ -928,6 +1137,14 @@
         context.setTransform(1, 0, 0, 1, 0, 0)
         context.clearRect(0, 0, canvas.width, canvas.height)
         context.setTransform(ratio, 0, 0, ratio, 0, 0)
+        if (clipSpan) {
+          // Multi-monitor edge clip: prevent the hidden tucked half from bleeding onto an
+          // adjacent display across the monitor seam.
+          context.save()
+          context.beginPath()
+          context.rect(clipSpan[0], 0, Math.max(0, clipSpan[1] - clipSpan[0]), layout.window.height)
+          context.clip()
+        }
         let painted
         if (morph) {
           // "Duck behind the edge": the outgoing drawing sinks and shrinks a little
@@ -938,7 +1155,9 @@
           painted = outgoing && incoming
         } else {
           painted = paint(frame, motion, 1, 0, 1)
+          if (painted && overlay) paintOverlay(overlay, elapsed, 1)
         }
+        if (clipSpan) context.restore()
         // Only remember what is on screen once the active skin's real bitmap was painted.
         if (painted) lastFrameKey = key
       }
@@ -964,6 +1183,7 @@
       bubble.hidden = true
       bubbleUntil = 0
       bubbleOwner = ''
+      if (bubble.classList) bubble.classList.remove('clickable')
     }
     if (badgeUntil && Date.now() > badgeUntil) {
       badge.hidden = true
@@ -987,15 +1207,56 @@
   function insidePet(point) {
     if (!layout) return false
     const pet = layout.pet
+    if (isTucked() && Array.isArray(tuckVisibleSpan) && tuckVisibleSpan.length === 2) {
+      if (point.x < tuckVisibleSpan[0] || point.x > tuckVisibleSpan[1]) return false
+    }
     return point.x >= pet.x - 6 && point.x <= pet.x + pet.width + 6 && point.y >= pet.y - 6 && point.y <= pet.y + pet.height + 6
   }
 
+  function insideBubble(point) {
+    if (bubble.hidden || !activeAgentJump()) return false
+    if (typeof bubble.getBoundingClientRect !== 'function') return false
+    const rect = bubble.getBoundingClientRect()
+    return point.x >= rect.left - 4 && point.x <= rect.right + 4 && point.y >= rect.top - 4 && point.y <= rect.bottom + 4
+  }
+
+  function triggerAgentJump(fromBubble) {
+    const target = activeAgentJump()
+    if (!target || typeof api.focusAgent !== 'function') return false
+    Promise.resolve(api.focusAgent({ source: target.source, label: target.label, cwd: target.cwd })).catch(() => {})
+    if (target.phase === 'done' || target.phase === 'failed') {
+      clearAgentJump()
+      clearAgentHoldTimer()
+      showBubble('已切回 ' + target.label + ' ↗', 1400, 'agent-info')
+      if (!isTucked() && state === 'agent') {
+        if (agentLive && (agentLive.phase === 'working' || agentLive.phase === 'attention')) applyAgentState(agentLive)
+        else setState(activeMode)
+      }
+    } else if (fromBubble) {
+      // Attention stays alive until answered in the Agent; keep the bubble clickable.
+      showBubble('已切回 ' + target.label + '（等待确认）', 6000, 'agent-attention', target)
+    }
+    return true
+  }
+
   function updateInteractivity(point) {
-    const inside = insidePet(point)
-    if (inside === interactive) return
-    interactive = inside
-    api.setIgnoreMouse(!inside)
-    document.body.style.cursor = inside ? 'grab' : 'default'
+    const onBubble = insideBubble(point)
+    const inside = onBubble || insidePet(point)
+    const nextCursor = onBubble || (inside && activeAgentJump()) ? 'pointer' : (inside ? 'grab' : 'default')
+    if (inside !== interactive) {
+      interactive = inside
+      api.setIgnoreMouse(!inside)
+    }
+    document.body.style.cursor = nextCursor
+  }
+
+  if (typeof bubble.addEventListener === 'function') {
+    bubble.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !activeAgentJump()) return
+      event.stopPropagation()
+      event.preventDefault()
+      triggerAgentJump(true)
+    })
   }
 
   function releasePointerCaptureSafe() {
@@ -1307,10 +1568,13 @@
     // setState itself (see the top of setState), so it must be let through here.
     // 'bye' used to be missing here, so the tray's 「演示状态 → 告别」 (and the farewell on
     // quit) was silently dropped by the renderer.
-    else if (['mode', 'attention', 'done', 'failed', 'sleep', 'greet', 'peek', 'drag', 'bye'].includes(next)) setState(next, payload)
+    else if (['mode', 'attention', 'done', 'failed', 'sleep', 'greet', 'peek', 'drag', 'bye', 'delegate'].includes(next)) setState(next, payload)
   })
 
   api.onInteract(() => {
+    // Scheme A: clicking the pet body while an Agent attention / done / failed alert is live
+    // jumps straight back to that Agent's window instead of playing a generic react pose.
+    if (triggerAgentJump(false)) return
     clearInteractTimer()
     setState('react')
     interactTimer = setTimeout(() => {

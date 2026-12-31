@@ -73,6 +73,9 @@ contextBridge.exposeInMainWorld('petApi', {
   agentSimulate(payload) {
     return ipcRenderer.invoke('agent:simulate', payload)
   },
+  focusAgent(payload) {
+    return ipcRenderer.invoke('agent:focus', payload)
+  },
   settingsClose() {
     ipcRenderer.send('settings:close')
   },

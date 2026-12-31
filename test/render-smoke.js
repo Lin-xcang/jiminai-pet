@@ -15,9 +15,13 @@ const layout = {
 let drawCalls = 0
 const drawn = []
 const drawArgs = []
+const clipRects = []
+let lastRect = null
 const context = new Proxy({}, {
   get(target, key) {
     if (key === 'drawImage') return (...args) => { drawCalls += 1; drawn.push(args[0] && args[0]._src); drawArgs.push(args) }
+    if (key === 'rect') return (...args) => { lastRect = args }
+    if (key === 'clip') return () => { if (lastRect) clipRects.push(lastRect) }
     if (key in target) return target[key]
     return () => {}
   },
@@ -47,7 +51,27 @@ const element = id => {
 const listeners = new Map()
 const frames = []
 const timers = []
-const apiCalls = { dragEnd: 0, dragCancel: 0, queryAgyQuota: 0 }
+const apiCalls = { dragEnd: 0, dragCancel: 0, queryAgyQuota: 0, focusAgent: [] }
+const bubbleListeners = new Map()
+const nodeFactory = id => {
+  if (!nodes.has(id)) {
+    const classes = new Set()
+    nodes.set(id, {
+      style: {},
+      hidden: true,
+      textContent: '',
+      classList: {
+        add: c => classes.add(c),
+        remove: c => classes.delete(c),
+        toggle: (c, f) => (f ? classes.add(c) : classes.delete(c)),
+        contains: c => classes.has(c),
+      },
+      addEventListener: (type, fn) => { if (id === 'bubble') bubbleListeners.set(type, fn) },
+      getBoundingClientRect: () => ({ left: 60, right: 200, top: 8, bottom: 48 }),
+    })
+  }
+  return nodes.get(id)
+}
 
 global.window = {
   devicePixelRatio: 1,
@@ -66,10 +90,11 @@ global.window = {
     dragCancel: () => { apiCalls.dragCancel += 1 },
     contextMenu: () => {},
     queryAgyQuota: () => { apiCalls.queryAgyQuota += 1 },
+    focusAgent: payload => { apiCalls.focusAgent.push(payload); return Promise.resolve({ ok: true }) },
   },
 }
 global.document = {
-  getElementById: id => (id === 'pet' ? canvas : element(id)),
+  getElementById: id => (id === 'pet' ? canvas : nodeFactory(id)),
   body: { style: {} },
 }
 
@@ -708,7 +733,7 @@ const agentReadQuietOk = drawn.some(src => src && src.endsWith('/read.webp')) &&
 drawn.length = 0
 window.__onState({ state: 'agent', phase: 'working', pose: 'write', agent: 'Qoder', line: '[Qoder] 正在改代码…', showBubble: true, tuckNotify: true })
 runFrames(2)
-const agentWriteBubbleOk = drawn.some(src => src && src.endsWith('/write.webp')) && bubbleNode.hidden === false && bubbleNode.textContent.includes('改代码')
+const agentWriteBubbleOk = drawn.some(src => src && src.endsWith('/write.webp')) && bubbleNode.hidden === false && bubbleNode.textContent.includes('Qoder') && bubbleNode.textContent.trim().length > 8
 drawn.length = 0
 window.__onState({ state: 'agent', phase: 'attention', pose: 'attention', agent: 'Qoder', line: '[Qoder] 这里需要你确认一下喵～', showBubble: true, tuckNotify: true })
 runFrames(2)
@@ -772,7 +797,7 @@ runFrames(2)
 // Fire tuckClock timer while Agent attention is active -> must NOT overwrite the confirmation bubble (even with agentAllowClock=true)!
 const tuckClockT = timers.find(t => t.ms === 60000)
 if (tuckClockT) tuckClockT.fn()
-const agentTuckClockQuietOk = bubbleNode.textContent === '[DeepSeek Harness] 等待确认喵～'
+const agentTuckClockQuietOk = bubbleNode.textContent.includes('DeepSeek Harness') && !/\d{2}:\d{2}/.test(bubbleNode.textContent)
 // But during ordinary tucked working with agentAllowClock=true, tuckClock IS allowed!
 window.__onState({ state: 'agent', phase: 'working', pose: 'read', agent: 'DeepSeek Harness', line: '', showBubble: false, tuckNotify: true, allowClock: true })
 const tuckClockT2 = timers.filter(t => t.ms === 60000).pop()
@@ -864,8 +889,112 @@ window.__onState({ state: 'agent', phase: 'idle' })
 const stickyDragOk = capturedOnDownOk && buttonsZeroReleaseOk && lostCaptureReleaseOk && mainDragEndOk && lateUntuckDragIgnoredOk && dragReleaseAgentWorkingOk && dragUntuckAgentAttentionOk
 steps.push('sticky-drag')
 
+// Multi-monitor tuck clipping: canvas must clip strictly to visibleSpan AND hidden clipped
+// pixels on the neighbor monitor must not start drags or steal clicks.
+clipRects.length = 0
+window.__onState({ state: 'peek', facing: 'left', variant: 'peek-out', visibleSpan: [98, 220] })
+runFrames(2)
+const tuckClipCanvasOk = clipRects.some(r => r[0] === 98 && r[2] === 122)
+const prevDragEndBeforeHidden = apiCalls.dragEnd
+sdDown({ button: 0, pointerId: 20, clientX: 60, clientY: 120, screenX: 60, screenY: 120 })
+const tuckHiddenNoClickOk = !capturedPointers.has(20) && apiCalls.dragEnd === prevDragEndBeforeHidden
+window.__onState({ state: 'idle', untucked: true })
+runFrames(1)
+const multiMonitorTuckClipOk = tuckClipCanvasOk && tuckHiddenNoClickOk
+steps.push('multi-monitor-clip')
+
+// Scheme A click-to-jump: clicking either the pet body (onInteract) OR the bubble while
+// attention / done / failed is active jumps straight to the originating Agent window.
+apiCalls.focusAgent.length = 0
+window.__onState({ state: 'agent', phase: 'done', pose: 'done', source: 'antigravity', agent: 'Antigravity', cwd: 'E:\\demo-proj', line: '[Antigravity] 做完啦', holdMs: 4500 })
+runFrames(2)
+const bubbleEl = nodes.get('bubble')
+const doneBubbleClickableOk = Boolean(bubbleEl && bubbleEl.classList.contains('clickable') && bubbleEl.textContent.includes('Antigravity'))
+window.__onInteract()
+const petBodyJumpDoneOk = apiCalls.focusAgent.length === 1 && apiCalls.focusAgent[0].source === 'antigravity' && apiCalls.focusAgent[0].cwd === 'E:\\demo-proj'
+
+// Clicking the bubble itself during attention jumps without waiting for drag/interact
+apiCalls.focusAgent.length = 0
+window.__onState({ state: 'agent', phase: 'attention', pose: 'attention', source: 'qoder', agent: 'Qoder', cwd: 'E:\\q-proj', line: '[Qoder] 需要确认' })
+runFrames(2)
+const bDown = bubbleListeners.get('pointerdown')
+let stopped = false
+if (bDown) bDown({ button: 0, stopPropagation: () => { stopped = true }, preventDefault: () => {} })
+const bubbleClickJumpOk = stopped && apiCalls.focusAgent.length === 1 && apiCalls.focusAgent[0].source === 'qoder' && apiCalls.focusAgent[0].cwd === 'E:\\q-proj'
+
+// After idle clears the alert, normal pet click plays react again (no focusAgent call)
+apiCalls.focusAgent.length = 0
+window.__onState({ state: 'agent', phase: 'idle' })
+drawn.length = 0
+window.__onInteract()
+runFrames(2)
+const normalInteractRestoredOk = apiCalls.focusAgent.length === 0 && drawn.some(src => src && src.endsWith('/react.webp'))
+const agentClickJumpOk = doneBubbleClickableOk && petBodyJumpDoneOk && bubbleClickJumpOk && normalInteractRestoredOk
+steps.push('agent-click-jump')
+
+// Skin-driven steady pose + slow-rotating right-side emblem overlay (white-dragon-standard `think`).
+const dragonStd = loadSkin(path.join(__dirname, '..', 'skins', 'white-dragon-standard'))
+const thinkAnim = dragonStd.animations.think
+const thinkOverlaySpecOk = Boolean(
+  thinkAnim && thinkAnim.motion === null
+  && thinkAnim.overlay && thinkAnim.overlay.type === 'knot6'
+  && thinkAnim.overlay.x > dragonStd.frame.width / 2
+  && thinkAnim.overlay.periodMs >= 8000,
+)
+window.__onSkin({ skin: dragonStd, skinUrl: 'file:///white-dragon-standard/', layout, rotation: { idle: [8, 12], working: [8, 12], relax: [8, 12], hold: 4, greetMinutes: 60 } })
+window.__onState({ state: 'mode', mode: 'working', animation: 'think' })
+const beforeOverlayDraws = drawCalls
+runFrames(2)
+const firstOverlayDraws = drawCalls - beforeOverlayDraws
+// Advancing fake time by 400 ms must advance the rotating knot overlay step and trigger a fresh repaint
+// even though the body itself has motion=null (no swaying).
+const origNow = performance.now.bind(performance)
+let fakeOffset = 0
+performance.now = () => origNow() + fakeOffset
+fakeOffset = 400
+const beforeSpinDraws = drawCalls
+runFrames(2)
+const afterSpinDraws = drawCalls - beforeSpinDraws
+performance.now = origNow
+const thinkOverlayOk = thinkOverlaySpecOk && firstOverlayDraws > 0 && afterSpinDraws > 0
+steps.push('think-overlay')
+
+// Per-character Agent联动 lines on white-dragon-standard: must use Astra/群星 voice (zero 喵 / 前辈).
+window.__onState({
+  state: 'agent',
+  phase: 'done',
+  pose: 'done',
+  source: 'antigravity',
+  agent: 'Antigravity',
+  line: '[Antigravity] 做完啦，快来看看喵！✦',
+  customLine: false,
+  holdMs: 4500,
+})
+const dragonAgentDoneText = String(bubbleNode.textContent || '')
+window.__onState({
+  state: 'agent',
+  phase: 'idle',
+  pose: 'idle',
+  source: 'antigravity',
+  agent: 'Antigravity',
+  line: '[Antigravity] 定好闹钟啦，3 分钟后继续喵～',
+  scheduleSpan: '3 分钟',
+  isScheduleWait: true,
+  customLine: false,
+})
+const dragonAgentTimerText = String(bubbleNode.textContent || '')
+const dragonAgentLinesOk = Boolean(
+  dragonAgentDoneText.includes('Antigravity')
+  && !dragonAgentDoneText.includes('喵')
+  && !dragonAgentDoneText.includes('前辈')
+  && dragonAgentTimerText.includes('3 分钟')
+  && !dragonAgentTimerText.includes('喵')
+  && !dragonAgentTimerText.includes('前辈'),
+)
+steps.push('dragon-agent-lines')
+
 console.log(JSON.stringify({
-  ok: drawCalls > 0 && peekOk && morphOk && modeOk && byeOk && tuckStableOk && lockQuietOk && unlockedTellsOk && stillTuckedOk && leftEdgeOk && tuckClockOk && tuckSaveOk && singleLoopOk && decodeRetryOk && blurCancelOk && sheetOk && relaxOk && aspectOk && paceOk && dragModeOk && greetTimerOk && middleClickQuotaOk && greetHoldAndAllModesOk && skinSwitchRaceOk && agentLiveOk && stickyDragOk,
+  ok: drawCalls > 0 && peekOk && morphOk && modeOk && byeOk && tuckStableOk && lockQuietOk && unlockedTellsOk && stillTuckedOk && leftEdgeOk && tuckClockOk && tuckSaveOk && singleLoopOk && decodeRetryOk && blurCancelOk && sheetOk && relaxOk && aspectOk && paceOk && dragModeOk && greetTimerOk && middleClickQuotaOk && greetHoldAndAllModesOk && skinSwitchRaceOk && agentLiveOk && stickyDragOk && multiMonitorTuckClipOk && agentClickJumpOk && thinkOverlayOk && dragonAgentLinesOk,
   drawCalls,
   steps,
   listeners: [...listeners.keys()],
@@ -939,9 +1068,22 @@ console.log(JSON.stringify({
   lateUntuckDragIgnoredOk,
   dragReleaseAgentWorkingOk,
   dragUntuckAgentAttentionOk,
+  multiMonitorTuckClipOk,
+  tuckClipCanvasOk,
+  tuckHiddenNoClickOk,
+  agentClickJumpOk,
+  doneBubbleClickableOk,
+  petBodyJumpDoneOk,
+  bubbleClickJumpOk,
+  normalInteractRestoredOk,
+  thinkOverlayOk,
+  thinkOverlaySpecOk,
+  dragonAgentLinesOk,
+  dragonAgentDoneText,
+  dragonAgentTimerText,
   apiCalls,
   morphFrame,
   peekChecks: peekChecks.filter(check => !check.ok),
 }, null, 2))
 
-if (!peekOk || !morphOk || !modeOk || !byeOk || !tuckStableOk || !lockQuietOk || !unlockedTellsOk || !stillTuckedOk || !leftEdgeOk || !tuckClockOk || !tuckSaveOk || !singleLoopOk || !decodeRetryOk || !blurCancelOk || !sheetOk || !relaxOk || !aspectOk || !paceOk || !dragModeOk || !greetTimerOk || !middleClickQuotaOk || !greetHoldAndAllModesOk || !skinSwitchRaceOk || !agentLiveOk || !stickyDragOk) process.exitCode = 1
+if (!peekOk || !morphOk || !modeOk || !byeOk || !tuckStableOk || !lockQuietOk || !unlockedTellsOk || !stillTuckedOk || !leftEdgeOk || !tuckClockOk || !tuckSaveOk || !singleLoopOk || !decodeRetryOk || !blurCancelOk || !sheetOk || !relaxOk || !aspectOk || !paceOk || !dragModeOk || !greetTimerOk || !middleClickQuotaOk || !greetHoldAndAllModesOk || !skinSwitchRaceOk || !agentLiveOk || !stickyDragOk || !multiMonitorTuckClipOk || !agentClickJumpOk || !thinkOverlayOk || !dragonAgentLinesOk) process.exitCode = 1

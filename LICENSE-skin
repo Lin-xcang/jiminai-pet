@@ -7,16 +7,27 @@ Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
 
 署名（必须保留）
 ----------------
-- 形象设定：参考社区流行的「Gemini 娘」设定（猫耳、异色瞳、四芒星发饰）；
-  「Gemini」是 Google LLC 的商标，本项目为非官方同人作品，与 Google LLC 无关。
-- 立绘素材：CrossPet / lokicorvus
-  https://github.com/lokicorvus/crosspet/tree/main/characters/gemini
-  （该仓库的角色美术同样以 CC BY-NC-SA 4.0 授权，见其 characters/LICENSE.md）
-- 参考发布页（仅供溯源，不作为授权依据）：
-  https://genderswapai.com/zh-CN/ai-gijinka/gemini
-- 本项目的改动：按桌面宠物的画框做裁切/缩放/配色统一，部分立绘（如 greet-noon、
-  greet-evening、greet-night）在原有设定基础上用 AI 重绘或补绘，并做透明通道清理；
-  帧切分与 skin.json 封装由本项目完成。
+- 基米奈形象（`gemini/`、`gemini-standard/`）：
+  - 形象设定：参考社区流行的「Gemini 娘」设定（猫耳、异色瞳、四芒星发饰）；
+    「Gemini」是 Google LLC 的商标，本项目为非官方同人作品，与 Google LLC 无关。
+  - 立绘素材：CrossPet / lokicorvus
+    https://github.com/lokicorvus/crosspet/tree/main/characters/gemini
+    （该仓库的角色美术同样以 CC BY-NC-SA 4.0 授权，见其 characters/LICENSE.md）
+  - 参考发布页（仅供溯源，不作为授权依据）：
+    https://genderswapai.com/zh-CN/ai-gijinka/gemini
+- 白龙娘形象（`white-dragon/`、`white-dragon-standard/`）：
+  - 形象设定：参考 B 站创作者 ZipZipPipe 的「白龙娘 / GPT 娘」同人设定
+    （银白长发、分节白龙角、六瓣结发饰、淡紫龙翼与鳞片长尾）；
+    「ChatGPT / GPT / OpenAI」是 OpenAI, Inc. 的商标，本项目为非官方同人作品，与 OpenAI 无关。
+  - Q 版立绘素材（`white-dragon/`）：CrossPet / lokicorvus
+    https://github.com/lokicorvus/crosspet/tree/main/characters/gpt
+    （该仓库的角色美术同样以 CC BY-NC-SA 4.0 授权，见其 characters/LICENSE.md）
+  - 标准版立绘素材（`white-dragon-standard/`）：基于社区同人设定，使用 AI 图像模型
+    进行全套高定标准比例重绘，并经本项目做绿幕抠图、去绿边、暗部统一与画框对齐。
+  - 参考发布页（仅供溯源，不作为授权依据）：
+    https://genderswapai.com/zh-CN/ai-gijinka/gpt
+- 本项目的改动：按桌面宠物的画框做裁切/缩放/配色统一、透明通道清理与双级贴边适配；
+  部分补绘/重绘立绘在原有设定基础上使用 AI 图像模型辅助制作；帧切分、台词与 skin.json 封装由本项目完成。
 
 你可以
 ------
@@ -33,8 +44,8 @@ Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
 你不可以
 --------
 - 增加额外限制（如禁止转载、要求付费授权）；
-- 暗示原作者、CrossPet 或 Google LLC 为你的项目背书；
-- 使用 Google 的 logo、产品图标或品牌视觉元素。
+- 暗示原作者、CrossPet、Google LLC 或 OpenAI 为你的项目背书；
+- 使用 Google 或 OpenAI 的 logo、产品图标或品牌视觉元素。
 
 说明与免责
 ----------

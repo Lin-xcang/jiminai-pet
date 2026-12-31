@@ -1,12 +1,41 @@
 'use strict'
 // Main process: transparent always-on-top pet window, tray menu, drag and settings.
 
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, powerMonitor } = require('electron')
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, powerMonitor, dialog } = require('electron')
 // Transparent windows render as opaque white on some Windows GPU setups; software
 // compositing keeps the alpha channel correct.
 app.disableHardwareAcceleration()
 const fs = require('node:fs')
 const path = require('node:path')
+
+if (process.versions && process.versions.electron && !global.__jiminaiCrashHooked) {
+  global.__jiminaiCrashHooked = true
+  const writeCrash = (kind, err) => {
+    const text = `[${new Date().toISOString()}] ${kind}\n${err && err.stack ? err.stack : String(err)}\n\n`
+    const targets = []
+    if (process.env.PET_CRASH_LOG) targets.push(process.env.PET_CRASH_LOG)
+    try { targets.push(path.join(app.getPath('userData'), 'pet-crash.log')) } catch { /* ignore */ }
+    for (const file of targets) {
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true })
+        fs.appendFileSync(file, text, 'utf8')
+      } catch { /* ignore */ }
+    }
+    return text
+  }
+  process.on('uncaughtException', err => {
+    const text = writeCrash('uncaughtException', err)
+    try {
+      if (dialog && typeof dialog.showErrorBox === 'function') {
+        dialog.showErrorBox('基米奈桌宠主进程异常', text.slice(0, 1800))
+      }
+    } catch { /* ignore */ }
+    try { app.exit(1) } catch { process.exit(1) }
+  })
+  process.on('unhandledRejection', reason => {
+    writeCrash('unhandledRejection', reason)
+  })
+}
 const { loadSkin, peekVariants, tuckVariant } = require('./lib/skin')
 const geometry = require('./lib/window-layout')
 const { clearZoneMarks } = require('./lib/package-hygiene')
@@ -14,6 +43,7 @@ const { PROXY_MODES, fetchAgyQuota } = require('./lib/agy-quota')
 const {
   DEFAULT_PORT: AGENT_BRIDGE_DEFAULT_PORT,
   clampPort: clampAgentPort,
+  agentWindowTargets,
   createAgentBridgeServer,
   normalizeHookEvent,
   detectAgents,
@@ -24,8 +54,8 @@ const {
 
 const SKIN_ID = process.env.PET_SKIN || 'gemini'
 const DEMO_STATES = [
-  ['待机', 'idle'],
   ['思考', 'working'],
+  ['子代理', 'delegate'],
   ['需要确认', 'attention'],
   ['完成', 'done'],
   ['失败', 'failed'],
@@ -374,7 +404,13 @@ function announceAgyQuota(snapshot, asWarning) {
     if (snapshot.ok && snapshot.lowestItem) {
       const item = snapshot.lowestItem
       const reset = item.resetText ? `（${item.resetText}）` : ''
-      line = `反重力额度偏低啦：${item.label} 仅剩 ${item.percent}%${reset} 喵～`
+      const isCat = skin && skin.id && skin.id.startsWith('gemini')
+      const isDragon = skin && skin.id && skin.id.startsWith('white-dragon')
+      line = isCat
+        ? `反重力额度偏低啦：${item.label} 仅剩 ${item.percent}%${reset} 喵～`
+        : (isDragon
+          ? `反重力额度偏低：${item.label} 仅剩 ${item.percent}%${reset}，请留意星轨算力余量。`
+          : `反重力额度偏低：${item.label} 仅剩 ${item.percent}%${reset}`)
     }
     win.webContents.send('pet:state', { state: 'attention', line })
     return
@@ -523,31 +559,58 @@ const TOPMOST_LEVEL = 'screen-saver'
 const TOPMOST_GUARD_MS = 3000
 let topmostTimer = null
 let contextMenuGraceUntil = 0
-let settingsActive = false
+let contextMenuOpen = false
+let settingsFocused = false
+let settingsOpenedAt = 0
+let agentJumpUntil = 0
+let trayMenu = null
+let settingsWin = null
 
-function isSettingsYielding() {
-  if (!settingsWin || settingsWin.isDestroyed()) {
-    settingsActive = false
-    return false
-  }
-  if (settingsActive) return true
-  return typeof settingsWin.isFocused === 'function' && settingsWin.isFocused()
+function isAgentJumpActive() {
+  return agentJumpUntil === Infinity || Date.now() < agentJumpUntil
 }
 
-function yieldTopmostForSettings() {
-  settingsActive = true
+// Keep the pet ALWAYS in the topmost band (NEVER call win.setAlwaysOnTop(false)!) so regular
+// apps like Chrome/Antigravity can never bury the pet. Instead, when Settings is focused we
+// elevate Settings above the pet (and pause pet.moveTop); when Settings blurs/closes we drop
+// ONLY Settings back to normal Z-order while the pet stays on top of every regular window.
+function isSettingsAbovePet() {
+  if (!settingsWin || settingsWin.isDestroyed()) {
+    settingsFocused = false
+    return false
+  }
+  const minimized = typeof settingsWin.isMinimized === 'function' && settingsWin.isMinimized()
+  const visible = typeof settingsWin.isVisible === 'function' ? settingsWin.isVisible() : true
+  if (minimized || !visible) {
+    settingsFocused = false
+    return false
+  }
+  const focused = typeof settingsWin.isFocused === 'function' && settingsWin.isFocused()
+  return Boolean(settingsFocused || focused)
+}
+
+function elevateSettingsAbovePet() {
+  settingsFocused = true
   contextMenuGraceUntil = 0
-  if (!win || win.isDestroyed()) return
-  try { win.setAlwaysOnTop(false) } catch { /* ignore */ }
+  if (!settingsWin || settingsWin.isDestroyed()) return
+  try {
+    settingsWin.setAlwaysOnTop(true, TOPMOST_LEVEL, 2)
+    if (typeof settingsWin.moveTop === 'function') settingsWin.moveTop()
+  } catch { /* ignore */ }
+}
+
+function releaseSettingsAbovePet() {
+  settingsFocused = false
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    try { settingsWin.setAlwaysOnTop(false) } catch { /* ignore */ }
+  }
+  ensureTopmost(true)
 }
 
 function ensureTopmost(allowMoveTop = true) {
   if (!win || win.isDestroyed() || quitting) return
-  if (isSettingsYielding()) {
-    try { win.setAlwaysOnTop(false) } catch { /* ignore */ }
-    return
-  }
-  if (Date.now() < contextMenuGraceUntil) return
+  if (isSettingsAbovePet()) return
+  if (contextMenuOpen || Date.now() < contextMenuGraceUntil) return
   try {
     win.setAlwaysOnTop(true, TOPMOST_LEVEL, 1)
     if (allowMoveTop && typeof win.moveTop === 'function') {
@@ -580,6 +643,10 @@ function dispatchAgentState(ev) {
   if (ev.phase === 'attention' || ev.phase === 'done' || ev.phase === 'failed') {
     ensureTopmost(true)
   }
+  const holdDuration = Number(ev.holdMs) || (ev.phase === 'failed' ? 5500 : (ev.phase === 'done' ? 4500 : 12000))
+  if (ev.phase === 'attention') agentJumpUntil = Infinity
+  else if (ev.phase === 'done' || ev.phase === 'failed') agentJumpUntil = Date.now() + holdDuration
+  else if (ev.phase === 'working' || ev.phase === 'idle') agentJumpUntil = 0
   const pose = ev.phase === 'working' && settings.agentBridgeToolPoses === false ? 'think' : (ev.pose || ev.phase)
   const showBubble = ev.phase === 'attention' || ev.phase === 'done' || ev.phase === 'failed'
     ? true
@@ -588,12 +655,155 @@ function dispatchAgentState(ev) {
     state: 'agent',
     phase: ev.phase,
     pose,
+    source: ev.source || 'custom',
     agent: ev.label || '',
+    cwd: ev.cwd || '',
     line: ev.line || '',
+    detail: ev.detail || '',
+    scheduleSpan: ev.scheduleSpan || '',
+    isScheduleWait: Boolean(ev.isScheduleWait),
+    remainingTasks: Number(ev.remainingTasks) || 0,
+    customLine: Boolean(ev.customLine),
     holdMs: ev.holdMs || 0,
     showBubble,
     tuckNotify: settings.agentBridgeTuckNotify !== false,
     allowClock: Boolean(settings.agentBridgeAllowClock),
+  })
+}
+
+// Local-only Win32 window activation: brings the originating Agent's window (matching process
+// name and, when multiple windows exist, preferring the project folder title from `cwd`) back
+// to the foreground when the user clicks an attention / done / failed notification.
+const FOCUS_AGENT_PS = `
+$ErrorActionPreference = 'SilentlyContinue'
+$raw = $env:PET_FOCUS_TARGET
+if (-not $raw) { Write-Output 'NO_TARGET'; exit 0 }
+$cfg = $raw | ConvertFrom-Json
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class PetWindowFocus {
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr hWnd);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  public class WinInfo { public IntPtr Handle; public uint Pid; public string Title; }
+  public static List<WinInfo> ListVisible() {
+    var list = new List<WinInfo>();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      int len = GetWindowTextLength(h);
+      if (len <= 0) return true;
+      var sb = new StringBuilder(len + 1);
+      GetWindowText(h, sb, sb.Capacity);
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      list.Add(new WinInfo { Handle = h, Pid = pid, Title = sb.ToString() });
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
+  public static bool Activate(IntPtr hWnd) {
+    if (hWnd == IntPtr.Zero) return false;
+    if (IsIconic(hWnd)) ShowWindow(hWnd, 9);
+    IntPtr fg = GetForegroundWindow();
+    uint fgPid;
+    uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out fgPid) : 0;
+    uint curThread = GetCurrentThreadId();
+    uint targetPid;
+    uint targetThread = GetWindowThreadProcessId(hWnd, out targetPid);
+    bool attachedFg = false, attachedTarget = false;
+    try {
+      if (fgThread != 0 && fgThread != curThread) attachedFg = AttachThreadInput(curThread, fgThread, true);
+      if (targetThread != 0 && targetThread != curThread) attachedTarget = AttachThreadInput(curThread, targetThread, true);
+      BringWindowToTop(hWnd);
+      return SetForegroundWindow(hWnd);
+    } finally {
+      if (attachedTarget) AttachThreadInput(curThread, targetThread, false);
+      if (attachedFg) AttachThreadInput(curThread, fgThread, false);
+    }
+  }
+}
+'@
+$procs = @{}
+foreach ($p in (Get-Process)) { $procs[$p.Id] = $p.ProcessName }
+$wantProcs = @()
+if ($cfg.processes) { $wantProcs = @($cfg.processes | ForEach-Object { ([string]$_).ToLowerInvariant() }) }
+$hints = @()
+if ($cfg.titleHints) { $hints = @($cfg.titleHints | ForEach-Object { ([string]$_).ToLowerInvariant() }) }
+$proj = if ($cfg.projectName) { ([string]$cfg.projectName).ToLowerInvariant() } else { '' }
+$bestScore = 0
+$bestWin = $null
+$bestProc = ''
+foreach ($w in [PetWindowFocus]::ListVisible()) {
+  $pname = if ($procs.ContainsKey([int]$w.Pid)) { ([string]$procs[[int]$w.Pid]).ToLowerInvariant() } else { '' }
+  if (-not $pname -or $pname -eq 'jiminaipet') { continue }
+  $titleLower = $w.Title.ToLowerInvariant()
+  $score = 0
+  $idx = [Array]::IndexOf($wantProcs, $pname)
+  if ($idx -ge 0) { $score += (120 - [Math]::Min($idx * 6, 48)) }
+  foreach ($h in $hints) {
+    if ($h -and $titleLower.Contains($h)) { $score += 35; break }
+  }
+  if ($proj -and $titleLower.Contains($proj)) { $score += 70 }
+  if ($score -gt $bestScore) {
+    $bestScore = $score
+    $bestWin = $w
+    $bestProc = $pname
+  }
+}
+if ($bestWin -ne $null -and $bestScore -ge 35) {
+  [void][PetWindowFocus]::Activate($bestWin.Handle)
+  Write-Output ("OK:" + $bestProc)
+} else {
+  Write-Output 'NOT_FOUND'
+}
+`
+
+function focusAgentWindow(source, cwd) {
+  const targets = agentWindowTargets(source, cwd)
+  if (process.env.PET_TEST_SKIP_FOCUS === '1') {
+    return Promise.resolve({ ok: true, matched: targets.processes[0] || targets.source, targets })
+  }
+  if (process.platform !== 'win32') {
+    return Promise.resolve({ ok: false, error: 'unsupported_platform', targets })
+  }
+  return new Promise(resolve => {
+    try {
+      const { execFile } = require('node:child_process')
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', FOCUS_AGENT_PS],
+        {
+          windowsHide: true,
+          timeout: 3000,
+          maxBuffer: 64 * 1024,
+          env: { ...process.env, PET_FOCUS_TARGET: JSON.stringify(targets) },
+        },
+        (error, stdout) => {
+          const out = String(stdout || '').trim()
+          if (!error && out.startsWith('OK:')) {
+            // Re-assert pet topmost without stealing focus back from the newly activated Agent window.
+            setTimeout(() => ensureTopmost(false), 120)
+            resolve({ ok: true, matched: out.slice(3), targets })
+          } else {
+            resolve({ ok: false, error: out || (error && error.message) || 'not_found', targets })
+          }
+        },
+      )
+    } catch (error) {
+      resolve({ ok: false, error: error.message, targets })
+    }
   })
 }
 
@@ -681,24 +891,25 @@ function pickPeekVariant(side, ratio) {
   return pool[Math.floor(Math.random() * pool.length)]
 }
 
-function visibleWindowSpan() {
+function visibleWindowSpan(side, explicitArea) {
   if (!win) return null
   const bounds = win.getBounds()
-  const area = displayFor(bounds, bounds).workArea
+  const targetSide = side || settings.tucked
+  const area = explicitArea || (targetSide ? displayForTucked(bounds, targetSide).workArea : displayFor(bounds, bounds).workArea)
   const minX = Math.max(0, area.x - bounds.x)
   const maxX = Math.min(bounds.width, area.x + area.width - bounds.x)
-  if (maxX - minX < 40) return null
+  if (maxX - minX < 20) return null
   return [Math.round(minX), Math.round(maxX)]
 }
 
-function sendPeekState(side, ratio) {
+function sendPeekState(side, ratio, explicitArea) {
   if (!win) return
   win.webContents.send('pet:state', {
     state: 'peek',
     facing: side,
     variant: pickPeekVariant(side, ratio),
     ratio: tuckRatio(),
-    visibleSpan: visibleWindowSpan(),
+    visibleSpan: visibleWindowSpan(side, explicitArea),
   })
 }
 
@@ -820,11 +1031,27 @@ function stateOverridesFor(ov, skinId) {
   return perSkin && typeof perSkin === 'object' ? perSkin : null
 }
 
-/** Merge the user's overrides into a freshly loaded skin. */
+function perSkinMapFor(ov, bySkinKey, legacyKey, skinId) {
+  if (!ov || typeof ov !== 'object') return null
+  const bySkin = ov[bySkinKey]
+  if (bySkin && typeof bySkin === 'object' && Object.prototype.hasOwnProperty.call(bySkin, skinId)) {
+    const own = bySkin[skinId]
+    return own && typeof own === 'object' ? own : null
+  }
+  // Legacy v1.0.0 flat overrides belong only to the original gemini skins so a new character
+  // (like white-dragon) never inherits catgirl lines edited before per-skin line storage existed.
+  if (ov[legacyKey] && typeof ov[legacyKey] === 'object' && /^gemini\b/.test(skinId)) {
+    return ov[legacyKey]
+  }
+  return null
+}
+
+/** Merge the user's per-skin overrides into a freshly loaded skin. */
 function applyOverrides(target) {
   const ov = readOverrides()
-  if (ov.lines && typeof ov.lines === 'object') {
-    for (const [key, value] of Object.entries(ov.lines)) {
+  const linesOv = perSkinMapFor(ov, 'linesBySkin', 'lines', target.id)
+  if (linesOv) {
+    for (const [key, value] of Object.entries(linesOv)) {
       const list = cleanLines(value)
       if (list) target.lines[key] = list
     }
@@ -837,10 +1064,12 @@ function applyOverrides(target) {
       if (pool) target.states[mode] = pool
     }
   }
-  target.lineAnimations = ov.lineAnimations && typeof ov.lineAnimations === 'object' ? ov.lineAnimations : null
+  const animOv = perSkinMapFor(ov, 'lineAnimationsBySkin', 'lineAnimations', target.id)
+  target.lineAnimations = animOv || null
   // per-time-window lines (the greet* entries); matched by index, labels come from the skin
-  if (ov.lineWindows && typeof ov.lineWindows === 'object' && target.lineWindows) {
-    for (const [key, wins] of Object.entries(ov.lineWindows)) {
+  const winOv = perSkinMapFor(ov, 'lineWindowsBySkin', 'lineWindows', target.id)
+  if (winOv && target.lineWindows) {
+    for (const [key, wins] of Object.entries(winOv)) {
       const base = target.lineWindows[key]
       if (!Array.isArray(base) || !Array.isArray(wins)) continue
       target.lineWindows[key] = base.map((win, index) => {
@@ -990,11 +1219,25 @@ function adjustLook(key, delta) {
 }
 
 function layoutFor(currentSkin, sizePercent) {
-  return geometry.layoutFor(currentSkin.frame, sizePercent)
+  return geometry.layoutFor(currentSkin.frame, sizePercent, currentSkin.displayScale || 1)
 }
 
 function displayFor(position, windowSize) {
   return screen.getDisplayNearestPoint({ x: position.x + windowSize.width / 2, y: position.y + windowSize.height / 2 })
+}
+
+// When tucked against an interior multi-monitor seam (e.g. left edge of right monitor) at a
+// deep reveal ratio (50%), the window's horizontal center can fall onto the adjacent monitor.
+// Anchor the display lookup on the *visible* edge inside the host monitor instead.
+function displayForTucked(bounds, side) {
+  const cy = Math.round(bounds.y + bounds.height / 2)
+  if (side === 'left') {
+    return screen.getDisplayNearestPoint({ x: bounds.x + bounds.width - 1, y: cy })
+  }
+  if (side === 'right') {
+    return screen.getDisplayNearestPoint({ x: bounds.x + 1, y: cy })
+  }
+  return displayFor(bounds, bounds)
 }
 
 function defaultPosition(windowSize) {
@@ -1012,7 +1255,8 @@ function clampPosition(position, windowSize) {
 function applyTuck(side, previous) {
   if (!win || !skin) return
   const layout = layoutFor(skin, settings.size)
-  const area = displayFor(win.getBounds(), layout.window).workArea
+  const bounds = win.getBounds()
+  const area = (settings.tucked === side ? displayForTucked(bounds, side) : displayFor(bounds, layout.window)).workArea
   const [x, y] = win.getPosition()
   // Only record pre-tuck desktop coordinates when entering tuck from the desktop; adjusting
   // vertical position along the edge should not overwrite the remembered desktop prevX.
@@ -1029,14 +1273,14 @@ function applyTuck(side, previous) {
   settings.y = target.y
   settings.tucked = side
   saveSettings()
-  sendPeekState(side === 'left' ? 'left' : 'right')
+  sendPeekState(side === 'left' ? 'left' : 'right', undefined, area)
   ensureTopmost(true)
 }
 
 function repositionTuck() {
   if (!win || !skin || !settings.tucked) return
   const layout = layoutFor(skin, settings.size)
-  const area = displayFor(win.getBounds(), layout.window).workArea
+  const area = displayForTucked(win.getBounds(), settings.tucked).workArea
   const target = geometry.tuckedWindowPosition(area, layout, settings.tucked, win.getPosition()[1], tuckGeometryRatio())
   win.setBounds({ x: target.x, y: target.y, width: layout.window.width, height: layout.window.height })
   settings.x = target.x
@@ -1047,7 +1291,7 @@ function repositionTuck() {
 function removeTuck(keepY) {
   if (!win || !skin || !settings.tucked) return
   const layout = layoutFor(skin, settings.size)
-  const area = displayFor(win.getBounds(), layout.window).workArea
+  const area = displayForTucked(win.getBounds(), settings.tucked).workArea
   const y = keepY === undefined ? win.getPosition()[1] : keepY
   const restore = Number.isFinite(settings.prevX) && Number.isFinite(settings.prevY)
     ? { x: settings.prevX, y: settings.prevY }
@@ -1073,7 +1317,7 @@ function applySize(notify) {
   const current = win.getBounds()
   let target
   if (settings.tucked) {
-    const area = displayFor(current, layout.window).workArea
+    const area = displayForTucked(current, settings.tucked).workArea
     target = geometry.tuckedWindowPosition(area, layout, settings.tucked, current.y, tuckGeometryRatio())
   } else {
     target = { ...clampPosition({ x: current.x, y: current.y }, layout.window), tucked: null }
@@ -1107,7 +1351,7 @@ function createWindow() {
   const remembered = settings.x === null ? null : { x: settings.x, y: settings.y }
   let position
   if (settings.tucked && remembered) {
-    const area = displayFor(remembered, layout.window).workArea
+    const area = displayForTucked({ x: remembered.x, y: remembered.y, width: layout.window.width, height: layout.window.height }, settings.tucked).workArea
     position = geometry.tuckedWindowPosition(area, layout, settings.tucked, remembered.y, tuckGeometryRatio())
   } else {
     position = clampPosition(remembered ?? defaultPosition(layout.window), layout.window)
@@ -1186,6 +1430,7 @@ function createWindow() {
 function startDrag(point) {
   if (!win) return
   if (dragging) clearInterval(dragging.timer)
+  contextMenuOpen = false
   contextMenuGraceUntil = 0
   // Keep mouse events active for the entire drag gesture so a queued ignore-mouse(true)
   // cannot turn the window click-through mid-drag.
@@ -1267,7 +1512,7 @@ function endDrag(clicked) {
       win.webContents.send('pet:state', { state: 'drag-end', untucked: false })
       return
     }
-    if (settings.tucked) removeTuck()
+    if (settings.tucked && !isAgentJumpActive()) removeTuck()
     win.webContents.send('pet:interact')
     return
   }
@@ -1300,7 +1545,11 @@ function buildTray() {
   // destroying and recreating resets the icon back into Windows 11's hidden overflow tray.
   if (!tray || (typeof tray.isDestroyed === 'function' && tray.isDestroyed())) {
     tray = new Tray(fs.existsSync(icon) ? nativeImage.createFromPath(icon) : nativeImage.createEmpty())
-    tray.on('click', () => { if (win) { win.showInactive(); ensureTopmost(true) } })
+    tray.on('click', () => {
+      contextMenuOpen = false
+      contextMenuGraceUntil = 0
+      if (win) { win.showInactive(); ensureTopmost(true) }
+    })
   }
   const tipQuota = settings.agyQuotaEnabled && agyQuotaState && agyQuotaState.ok && Number.isFinite(agyQuotaState.lowestPercent)
     ? ` · 反重力最低 ${agyQuotaState.lowestPercent}%`
@@ -1372,10 +1621,13 @@ function buildTray() {
     })) },
     { label: '演示状态', submenu: (() => {
       const enabled = (readOverrides().quickMenu || {}).demoStates
-      const list = Array.isArray(enabled) && enabled.length
-        ? DEMO_STATES.filter(([, state]) => enabled.includes(state))
+      const upgraded = Array.isArray(enabled) && enabled.length >= 6 && enabled.includes('idle') && !enabled.includes('delegate')
+        ? [...enabled, 'delegate']
+        : enabled
+      const list = Array.isArray(upgraded) && upgraded.length
+        ? DEMO_STATES.filter(([, state]) => upgraded.includes(state))
         : DEMO_STATES
-      return list.map(([label, state]) => ({
+      return (list.length ? list : DEMO_STATES).map(([label, state]) => ({
         label,
         click: () => win && win.webContents.send('pet:state', { state }),
       }))
@@ -1398,6 +1650,19 @@ function buildTray() {
     } },
     { label: '退出', click: () => farewellAndQuit() },
   ])
+  trayMenu = menu
+  if (typeof menu.on === 'function') {
+    menu.on('menu-will-show', () => {
+      // Only pause moveTop while the native menu is open; NEVER drop the pet out of
+      // topmost or it will sink behind regular app windows!
+      contextMenuOpen = true
+    })
+    menu.on('menu-will-close', () => {
+      contextMenuOpen = false
+      contextMenuGraceUntil = 0
+      setTimeout(() => ensureTopmost(true), 120)
+    })
+  }
   tray.setContextMenu(menu)
 }
 
@@ -1439,30 +1704,52 @@ ipcMain.on('pet:drag-end', () => endDrag(true))
 ipcMain.on('pet:drag-cancel', () => endDrag(false))
 
 ipcMain.on('pet:resize', (_event, delta) => {
+  contextMenuOpen = false
   if (Number.isFinite(delta)) resizeBy(Math.round(delta))
 })
 
 ipcMain.on('pet:context-menu', () => {
-  // Pause moveTop briefly so the pet never jumps over its own native right-click menu.
+  // Pause ensureTopmost/moveTop for the ENTIRE time the native right-click menu (or any
+  // submenu) is open (never timing out after 8 s), WITHOUT calling win.setAlwaysOnTop(false):
+  // Windows opens the native #32768 menu at the top of the topmost stack (strictly above the
+  // pet) while the pet remains safely above all regular application windows.
+  if (trayMenu && typeof trayMenu.popup === 'function') {
+    contextMenuOpen = true
+    contextMenuGraceUntil = 0
+    trayMenu.popup({
+      window: win && !win.isDestroyed() ? win : undefined,
+      callback: () => {
+        contextMenuOpen = false
+        contextMenuGraceUntil = 0
+        setTimeout(() => ensureTopmost(true), 120)
+      },
+    })
+    return
+  }
+  // Fallback for environments/stubs without Menu.popup
   contextMenuGraceUntil = Date.now() + 8000
   if (tray) tray.popUpContextMenu()
 })
 
 ipcMain.on('pet:query-agy-quota', () => {
+  contextMenuOpen = false
   interactiveQueryAgyQuota().catch(() => {})
 })
 
 // ---------------------------------------------------------------- settings window
-let settingsWin = null
-
 function createSettingsWindow() {
-  yieldTopmostForSettings()
-  if (settingsWin) {
+  settingsOpenedAt = Date.now()
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    if (typeof settingsWin.isMinimized === 'function' && settingsWin.isMinimized()) {
+      try { settingsWin.restore() } catch { /* ignore */ }
+    }
+    elevateSettingsAbovePet()
     settingsWin.show()
     settingsWin.focus()
     return
   }
   const iconPath = path.join(__dirname, 'assets', 'icon.png')
+  settingsFocused = true
   settingsWin = new BrowserWindow({
     width: 760,
     height: 720,
@@ -1471,18 +1758,40 @@ function createSettingsWindow() {
     title: '桌宠设置',
     backgroundColor: '#20182c',
     autoHideMenuBar: true,
+    alwaysOnTop: true,
     ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
+  elevateSettingsAbovePet()
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'))
-  settingsWin.on('show', () => yieldTopmostForSettings())
-  settingsWin.on('focus', () => yieldTopmostForSettings())
-  settingsWin.on('blur', () => {
-    settingsActive = false
-    setTimeout(() => ensureTopmost(true), 60)
+  settingsWin.once('ready-to-show', () => {
+    elevateSettingsAbovePet()
+    if (settingsWin && !settingsWin.isDestroyed()) settingsWin.focus()
   })
-  settingsWin.on('minimize', () => { settingsActive = false; ensureTopmost(true) })
-  settingsWin.on('closed', () => { settingsWin = null; settingsActive = false; ensureTopmost(true) })
+  settingsWin.on('show', () => elevateSettingsAbovePet())
+  settingsWin.on('focus', () => elevateSettingsAbovePet())
+  settingsWin.on('restore', () => elevateSettingsAbovePet())
+  settingsWin.on('blur', () => {
+    // Ignore the brief startup focus flicker when Windows finishes unwinding TrackPopupMenu
+    // right after clicking 「设置…」 from the right-click menu.
+    if (Date.now() - settingsOpenedAt < 250) return
+    releaseSettingsAbovePet()
+  })
+  settingsWin.on('minimize', () => releaseSettingsAbovePet())
+  settingsWin.on('hide', () => releaseSettingsAbovePet())
+  settingsWin.on('closed', () => {
+    settingsWin = null
+    settingsFocused = false
+    ensureTopmost(true)
+  })
+  // Re-assert Settings focus once TrackPopupMenu finishes closing so Windows doesn't leave
+  // focus on the pet window behind Settings.
+  setTimeout(() => {
+    if (settingsWin && !settingsWin.isDestroyed() && settingsFocused) {
+      elevateSettingsAbovePet()
+      settingsWin.focus()
+    }
+  }, 150)
 }
 
 // Everything the settings page needs about one skin: which animations exist, one thumbnail
@@ -1510,10 +1819,12 @@ function skinManifest(target, rawDefault) {
     poolAnimations: names.filter(name => !isTuckAnimation(target, name)),
     animationFiles: Object.fromEntries(names.map(name => [name, target.animations[name].frames[0].file])),
     animationFrames: Object.fromEntries(names.map(name => [name, target.animations[name].frames.map(frame => ({ file: frame.file, ms: frame.ms }))])),
-    // motion + playback drive the long-press preview so it plays like the real pet does
+    // motion + overlay drive the action thumbnails and long-press preview so they match the live pet
     animationMotion: Object.fromEntries(names.map(name => [name, target.animations[name].motion || null])),
+    animationOverlay: Object.fromEntries(names.map(name => [name, target.animations[name].overlay || null])),
     lines: target.lines,
     lineWindows: target.lineWindows || null,
+    lineAnimations: target.lineAnimations || {},
     defaultLines: base.lines,
     defaultLineWindows: base.lineWindows || null,
   }
@@ -1710,16 +2021,38 @@ ipcMain.handle('settings:save', (_event, payload) => {
         const list = cleanLines(value)
         if (list) lines[key] = list
       }
-      if (Object.keys(lines).length) ov.lines = lines
-      else delete ov.lines
+      const nextBySkin = { ...(ov.linesBySkin && typeof ov.linesBySkin === 'object' ? ov.linesBySkin : {}) }
+      if (Object.keys(lines).length) nextBySkin[wantSkin] = lines
+      else delete nextBySkin[wantSkin]
+      if (Object.keys(nextBySkin).length) ov.linesBySkin = nextBySkin
+      else delete ov.linesBySkin
+      // Keep legacy flat `ov.lines` synced only for default `gemini` skin for backward compat.
+      if (wantSkin === 'gemini') {
+        if (Object.keys(lines).length) ov.lines = lines
+        else delete ov.lines
+      }
     }
     if (data.lineAnimations && typeof data.lineAnimations === 'object') {
-      if (Object.keys(data.lineAnimations).length) ov.lineAnimations = data.lineAnimations
-      else delete ov.lineAnimations
+      const nextAnimBySkin = { ...(ov.lineAnimationsBySkin && typeof ov.lineAnimationsBySkin === 'object' ? ov.lineAnimationsBySkin : {}) }
+      if (Object.keys(data.lineAnimations).length) nextAnimBySkin[wantSkin] = data.lineAnimations
+      else delete nextAnimBySkin[wantSkin]
+      if (Object.keys(nextAnimBySkin).length) ov.lineAnimationsBySkin = nextAnimBySkin
+      else delete ov.lineAnimationsBySkin
+      if (wantSkin === 'gemini') {
+        if (Object.keys(data.lineAnimations).length) ov.lineAnimations = data.lineAnimations
+        else delete ov.lineAnimations
+      }
     }
     if (data.lineWindows && typeof data.lineWindows === 'object') {
-      if (Object.keys(data.lineWindows).length) ov.lineWindows = data.lineWindows
-      else delete ov.lineWindows
+      const nextWinBySkin = { ...(ov.lineWindowsBySkin && typeof ov.lineWindowsBySkin === 'object' ? ov.lineWindowsBySkin : {}) }
+      if (Object.keys(data.lineWindows).length) nextWinBySkin[wantSkin] = data.lineWindows
+      else delete nextWinBySkin[wantSkin]
+      if (Object.keys(nextWinBySkin).length) ov.lineWindowsBySkin = nextWinBySkin
+      else delete ov.lineWindowsBySkin
+      if (wantSkin === 'gemini') {
+        if (Object.keys(data.lineWindows).length) ov.lineWindows = data.lineWindows
+        else delete ov.lineWindows
+      }
     }
     if (data.quickMenu && typeof data.quickMenu === 'object') ov.quickMenu = data.quickMenu
     if (data.states && typeof data.states === 'object') {
@@ -1826,6 +2159,12 @@ ipcMain.handle('agent:simulate', (_event, payload) => {
   return { ok: true, status: agentBridgeSnapshot() }
 })
 
+ipcMain.handle('agent:focus', (_event, payload) => {
+  const data = payload && typeof payload === 'object' ? payload : {}
+  if (agentJumpUntil !== Infinity) agentJumpUntil = 0
+  return focusAgentWindow(data.source || data.agent || 'custom', data.cwd || '')
+})
+
 ipcMain.on('settings:close', () => { if (settingsWin) settingsWin.close() })
 
 // 「恢复默认台词/分组」: drop the line, line-mapping, time-window and rotation-pool overrides
@@ -1834,9 +2173,23 @@ ipcMain.on('settings:close', () => { if (settingsWin) settingsWin.close() })
 ipcMain.handle('settings:reset-overrides', () => {
   try {
     const ov = readOverrides()
-    delete ov.lines
-    delete ov.lineAnimations
-    delete ov.lineWindows
+    if (ov.linesBySkin && typeof ov.linesBySkin === 'object') {
+      delete ov.linesBySkin[settings.skin]
+      if (!Object.keys(ov.linesBySkin).length) delete ov.linesBySkin
+    }
+    if (ov.lineAnimationsBySkin && typeof ov.lineAnimationsBySkin === 'object') {
+      delete ov.lineAnimationsBySkin[settings.skin]
+      if (!Object.keys(ov.lineAnimationsBySkin).length) delete ov.lineAnimationsBySkin
+    }
+    if (ov.lineWindowsBySkin && typeof ov.lineWindowsBySkin === 'object') {
+      delete ov.lineWindowsBySkin[settings.skin]
+      if (!Object.keys(ov.lineWindowsBySkin).length) delete ov.lineWindowsBySkin
+    }
+    if (/^gemini\b/.test(settings.skin)) {
+      delete ov.lines
+      delete ov.lineAnimations
+      delete ov.lineWindows
+    }
     if (ov.states && typeof ov.states === 'object') {
       const legacyFlat = Array.isArray(ov.states.idle) || Array.isArray(ov.states.working) || Array.isArray(ov.states.relax)
       if (legacyFlat) {
@@ -1907,9 +2260,16 @@ if (!app.requestSingleInstanceLock()) {
       powerMonitor.on('resume', () => ensureTopmost(true))
     }
     if (screen && typeof screen.on === 'function') {
-      screen.on('display-metrics-changed', () => ensureTopmost(true))
-      screen.on('display-added', () => ensureTopmost(true))
-      screen.on('display-removed', () => ensureTopmost(true))
+      const onDisplayChange = () => {
+        if (settings.tucked && win && !win.isDestroyed()) {
+          repositionTuck()
+          sendPeekState(settings.tucked)
+        }
+        ensureTopmost(true)
+      }
+      screen.on('display-metrics-changed', onDisplayChange)
+      screen.on('display-added', onDisplayChange)
+      screen.on('display-removed', onDisplayChange)
     }
     app.on('activate', () => {
       if (!win) createWindow()

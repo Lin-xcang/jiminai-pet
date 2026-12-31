@@ -54,3 +54,23 @@ body {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+#bubble.clickable {
+  pointer-events: auto;
+  cursor: pointer;
+  border-color: #937ef2;
+  box-shadow: 0 2px 10px rgba(74, 52, 165, 0.44);
+}
+
+#bubble.clickable:hover {
+  background: rgba(44, 34, 82, 0.98);
+  border-color: #bfb0ff;
+}
+
+#bubble .bubble-jump {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 14px;
+  color: #cfc1ff;
+}

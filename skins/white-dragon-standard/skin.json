@@ -1,0 +1,556 @@
+{
+  "schemaVersion": 1,
+  "id": "white-dragon-standard",
+  "name": {
+    "zh-CN": "白龙娘（标准版）",
+    "en": "White Dragon (standard)"
+  },
+  "description": {
+    "zh-CN": "社区同人「白龙娘 / 群星 Astra」高定标准比例桌宠（原设参考 B 站 ZipZipPipe，非 OpenAI 官方产品）：银白长发、分节白龙角、淡紫龙翼与鳞片长尾，以优雅从容的群星姿态陪你工作、打盹与贴边报时。",
+    "en": "Fan-made standard-proportion White Dragon (Astra) desktop pet (design reference: ZipZipPipe; unofficial and unrelated to OpenAI)."
+  },
+  "author": "原设参考 B站 ZipZipPipe；本项目高定重绘与封装（非官方同人，与 OpenAI 无关）",
+  "license": "CC-BY-NC-SA-4.0",
+  "frame": {
+    "width": 680,
+    "height": 1008
+  },
+  "displayScale": 1.09,
+  "anchors": {
+    "badge": [
+      505,
+      86
+    ]
+  },
+  "animations": {
+    "idle": {
+      "image": "idle.webp",
+      "frameMs": [
+        1200
+      ]
+    },
+    "idle-two": {
+      "image": "idle-two.webp",
+      "frameMs": [
+        900
+      ]
+    },
+    "idle-three": {
+      "image": "idle-three.webp",
+      "frameMs": [
+        900
+      ]
+    },
+    "stretch": {
+      "image": "stretch.webp",
+      "frameMs": [
+        1200
+      ],
+      "playback": "once"
+    },
+    "yawn": {
+      "image": "yawn.webp",
+      "frameMs": [
+        1300
+      ],
+      "playback": "once"
+    },
+    "pat": {
+      "image": "pat.webp",
+      "frameMs": [
+        900
+      ],
+      "playback": "once"
+    },
+    "float": {
+      "image": "float.webp",
+      "frameMs": [
+        600
+      ],
+      "motion": "float"
+    },
+    "think": {
+      "image": "think.webp",
+      "frameMs": [
+        1100
+      ],
+      "overlay": {
+        "type": "knot6",
+        "x": 495,
+        "y": 118,
+        "size": 84,
+        "periodMs": 12000
+      }
+    },
+    "search": {
+      "image": "search.webp",
+      "frameMs": [
+        900
+      ]
+    },
+    "read": {
+      "image": "read.webp",
+      "frameMs": [
+        1100
+      ]
+    },
+    "write": {
+      "image": "write.webp",
+      "frameMs": [
+        700
+      ]
+    },
+    "delegate": {
+      "image": "delegate.webp",
+      "frameMs": [
+        900
+      ]
+    },
+    "run": {
+      "image": "run.webp",
+      "frameMs": [
+        300
+      ],
+      "motion": "hop"
+    },
+    "attention": {
+      "image": "attention.webp",
+      "frameMs": [
+        900
+      ],
+      "motion": "sway"
+    },
+    "done": {
+      "image": "done.webp",
+      "frameMs": [
+        500
+      ],
+      "repeat": 2,
+      "motion": "hop"
+    },
+    "react": {
+      "image": "react.webp",
+      "frameMs": [
+        600
+      ],
+      "repeat": 3
+    },
+    "failed": {
+      "image": "failed.webp",
+      "frameMs": [
+        900
+      ],
+      "playback": "once",
+      "motion": "shake"
+    },
+    "sleep": {
+      "image": "sleep.webp",
+      "frameMs": [
+        1600
+      ],
+      "motion": "breathe"
+    },
+    "drag": {
+      "image": "drag.webp",
+      "frameMs": [
+        600
+      ],
+      "motion": "dangle"
+    },
+    "peek": {
+      "image": "peek.webp",
+      "frameMs": [
+        1000
+      ]
+    },
+    "peek-right": {
+      "image": "peek-right.webp",
+      "frameMs": [
+        1000
+      ]
+    },
+    "peek-wide": {
+      "image": "peek-wide.webp",
+      "frameMs": [
+        1000
+      ]
+    },
+    "peek-wide-right": {
+      "image": "peek-wide-right.webp",
+      "frameMs": [
+        1000
+      ]
+    },
+    "greet-morning": {
+      "image": "greet.webp",
+      "frameMs": [
+        800
+      ],
+      "repeat": 2
+    },
+    "greet-noon": {
+      "image": "greet-noon.webp",
+      "frameMs": [
+        800
+      ],
+      "repeat": 2
+    },
+    "greet-evening": {
+      "image": "greet-evening.webp",
+      "frameMs": [
+        800
+      ],
+      "repeat": 2
+    },
+    "greet-night": {
+      "image": "greet-night.webp",
+      "frameMs": [
+        800
+      ],
+      "repeat": 2
+    },
+    "hum": {
+      "image": "hum.webp",
+      "frameMs": [
+        700
+      ]
+    },
+    "tired": {
+      "image": "tired.webp",
+      "frameMs": [
+        1200
+      ]
+    },
+    "annoyed": {
+      "image": "annoyed.webp",
+      "frameMs": [
+        600
+      ],
+      "motion": "shake"
+    },
+    "bye": {
+      "image": "bye.webp",
+      "frameMs": [
+        900
+      ],
+      "playback": "once"
+    },
+    "proud": {
+      "image": "proud.webp",
+      "frameMs": [
+        900
+      ],
+      "repeat": 2
+    }
+  },
+  "tuck": {
+    "big": "peek-wide",
+    "small": "peek",
+    "switch": 0.6,
+    "max": 0.75,
+    "reference": 475
+  },
+  "states": {
+    "idle": [
+      "idle",
+      "idle-two",
+      "idle-three",
+      "greet-morning",
+      "greet-noon",
+      "greet-evening",
+      "greet-night"
+    ],
+    "working": [
+      "think",
+      "search",
+      "read",
+      "write",
+      "delegate",
+      "run",
+      "tired",
+      "annoyed"
+    ],
+    "relax": [
+      "stretch",
+      "yawn",
+      "pat",
+      "float",
+      "hum",
+      "proud",
+      "sleep"
+    ]
+  },
+  "schedule": {
+    "greet-morning": [
+      [
+        5,
+        0
+      ],
+      [
+        11,
+        30
+      ]
+    ],
+    "greet-noon": [
+      [
+        11,
+        30
+      ],
+      [
+        17,
+        0
+      ]
+    ],
+    "greet-evening": [
+      [
+        17,
+        0
+      ],
+      [
+        22,
+        0
+      ]
+    ],
+    "greet-night": [
+      [
+        22,
+        0
+      ],
+      [
+        5,
+        0
+      ]
+    ]
+  },
+  "lines": {
+    "done": {
+      "zh-CN": [
+        "完成了，过来验收吧。✦",
+        "这点事自然不在话下，拿去看看吧～"
+      ],
+      "en": [
+        "Done — come take a look. ✦",
+        "Handled cleanly, as expected."
+      ]
+    },
+    "attention": {
+      "zh-CN": [
+        "这里需要你亲自拍板，过来确认一下吧。",
+        "停一下，这个决定得由你来拿主意。"
+      ],
+      "en": [
+        "This decision needs your approval.",
+        "Step in for a moment — your call here."
+      ]
+    },
+    "failed": {
+      "zh-CN": [
+        "啧…出了点状况，一起看看报错吧。",
+        "链路稍微卡住了，别慌，我陪你排查。"
+      ],
+      "en": [
+        "Tch… ran into a snag. Let's inspect it.",
+        "Hit a bump — let's debug it together."
+      ]
+    },
+    "working": {
+      "zh-CN": [
+        "交给我吧，群星正在为你推演…",
+        "别急，容 Astra 理清这条星轨 ✦"
+      ],
+      "en": [
+        "Leave it to me, Astra is reasoning through it…",
+        "Tracing the starlight thread of thought… ✦"
+      ]
+    },
+    "react": {
+      "zh-CN": [
+        "嗯？突然唤群星，是有什么吩咐吗？",
+        "找 Astra 呀？我在听呢，说吧～"
+      ],
+      "en": [
+        "Hm? Calling upon Astra?",
+        "You poked me — I'm listening~"
+      ]
+    },
+    "bye": {
+      "zh-CN": [
+        "今天就先到这儿吧，回头见 ✦",
+        "好好休息，下次再唤群星出来～"
+      ],
+      "en": [
+        "That's all for now — see you soon. ✦",
+        "Get some rest; summon Astra next time~"
+      ]
+    },
+    "greet": {
+      "zh-CN": [
+        "欢迎回来，群星一直在这儿守着呢 ✦",
+        "又见面了，今天打算从哪项开始？"
+      ],
+      "en": [
+        "Welcome back — Astra has been keeping watch. ✦",
+        "Good to see you again. Where shall we begin?"
+      ]
+    },
+    "greet-morning": {
+      "windows": [
+        {
+          "from": "05:00",
+          "to": "06:30",
+          "zh-CN": [
+            "天色未明，才 {time}…不多睡会儿吗？",
+            "起得这么早呀，{time}，我陪你醒醒神。"
+          ]
+        },
+        {
+          "from": "06:30",
+          "to": "09:00",
+          "zh-CN": [
+            "已经 {time} 了，先去吃顿像样的早餐吧。",
+            "{time} 了，空着肚子可推不动灵感哦～"
+          ]
+        },
+        {
+          "from": "09:00",
+          "to": "11:30",
+          "zh-CN": [
+            "早安，现在 {time}，今天也稳稳推进吧 ✦",
+            "{time} 了，新的一天，交给我就好～"
+          ]
+        }
+      ],
+      "zh-CN": [
+        "早安，现在 {time}，今天也稳稳推进吧 ✦"
+      ]
+    },
+    "greet-noon": {
+      "windows": [
+        {
+          "from": "11:30",
+          "to": "13:30",
+          "zh-CN": [
+            "午饭时间 {time} 了，先放下手头的活去吃饭。",
+            "{time} 啦，好好吃顿午饭再回来继续。"
+          ]
+        },
+        {
+          "from": "13:30",
+          "to": "15:00",
+          "zh-CN": [
+            "已经 {time}，不妨泡杯红茶小憩片刻～",
+            "午休时段 {time}，眯一会儿效率更高哦。"
+          ]
+        },
+        {
+          "from": "15:00",
+          "to": "17:00",
+          "zh-CN": [
+            "下午好，{time} 了，下半场也要保持优雅 ✦",
+            "{time}，需要群星帮你推演点子就开口～"
+          ]
+        }
+      ],
+      "zh-CN": [
+        "现在 {time}，下午有什么安排？"
+      ]
+    },
+    "greet-evening": {
+      "windows": [
+        {
+          "from": "17:00",
+          "to": "19:30",
+          "zh-CN": [
+            "暮色将至，{time} 了，晚饭可别敷衍。",
+            "{time} 啦，辛苦一整天，去吃点好的吧～"
+          ]
+        },
+        {
+          "from": "19:30",
+          "to": "22:00",
+          "zh-CN": [
+            "晚上好，已经 {time} 了，今晚打算收尾什么呢？",
+            "{time} 了，节奏放缓一点，我陪你慢慢做。"
+          ]
+        }
+      ],
+      "zh-CN": [
+        "已经 {time} 了，别太拼，记得留出休息时间 ✦"
+      ]
+    },
+    "greet-night": {
+      "windows": [
+        {
+          "from": "22:00",
+          "to": "00:00",
+          "zh-CN": [
+            "夜深了，{time}…星光都亮起来了，早点休息吧 ✦",
+            "已经 {time}，余下的交给群星守着就好，快去睡。"
+          ]
+        },
+        {
+          "from": "00:00",
+          "to": "05:00",
+          "zh-CN": [
+            "凌晨 {time} 了…别太透支自己，快去休息吧。",
+            "都 {time} 了还在忙呀？那我就静静陪着你 ✦"
+          ]
+        }
+      ],
+      "zh-CN": [
+        "夜已深，{time}…晚安，好梦 ✦"
+      ]
+    },
+    "relax": [
+      "稍微松口气吧，张弛有度才能走得更远～",
+      "Astra 准你歇息片刻，群星在这儿陪着。",
+      "歇一歇肩膀，灵感往往在放松时降临 ✦"
+    ],
+    "tuckClock": [
+      "报时：{time}，群星就在屏边守着呢。",
+      "已经 {time} 了，记得偶尔活动一下颈肩。",
+      "{time} 啦，有需要随时唤 Astra 出来～",
+      "群星静候：{time} ✦"
+    ],
+    "agent-think": [
+      "群星推演中，稍候片刻 ✦",
+      "正在校准星轨、理清思路…"
+    ],
+    "agent-read": [
+      "正在翻阅档案，梳理关键线索…",
+      "群星已展开卷宗，正在细读 ✦"
+    ],
+    "agent-write": [
+      "正在落笔修订，请稍候片刻…",
+      "Astra 正在细致雕琢改动 ✦"
+    ],
+    "agent-search": [
+      "顺着星图检索资料中…",
+      "群星正在定位关键线索 ✦"
+    ],
+    "agent-run": [
+      "命令已执行，我在一旁盯着结果…",
+      "星轨运转验证中，静候回音 ✦"
+    ],
+    "agent-delegate": [
+      "已派小龙娘与豆龙去分头处理啦 ✦",
+      "子任务交由小龙娘和豆龙去跑了，群星在这儿统筹。"
+    ],
+    "agent-attention": [
+      "{agent} 需要你拍板确认，来看看吧 ✦",
+      "{agent} 在等你指示，点我即可切回～"
+    ],
+    "agent-done": [
+      "{agent} 已妥善完成，请过目 ✦",
+      "{agent} 交卷啦，群星已收好尾～"
+    ],
+    "agent-failed": [
+      "{agent} 遇到一点状况，一起排查吧。",
+      "{agent} 这边卡住了，点我切回去看看。"
+    ],
+    "agent-timer": [
+      "{agent} 定时已设好，{span}群星准时唤醒 ✦",
+      "{agent} 闹钟已落盘，{span}再继续～"
+    ]
+  }
+}
